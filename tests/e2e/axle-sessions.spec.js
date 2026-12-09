@@ -36,8 +36,17 @@ const sessions = ( login ) => JSON.parse( wp( 'axle-sessions', 'list', `--for=${
 const raw = ( login ) => JSON.parse( wpEval( `echo wp_json_encode( get_user_meta( ${ id( login ) }, 'session_tokens', true ) ?: new stdClass() );` ) );
 const mail = () => JSON.parse( wpEval( `echo wp_json_encode( get_option( 'axle_sessions_e2e_mail', array() ) );` ) );
 // The This wasn't me link from the first new device email. Since WordPress 7.2, core also emails the
-// user when an application password is created, so that email can come first.
-const notMeLink = () => mail().map( ( sent ) => sent.message.match( /http\S*axle_sessions_not_me\S*/ ) ).find( Boolean )[ 0 ];
+// user when an application password is created, and that email has a link of its own.
+const notMeLink = () => mail().filter( ( sent ) => /New sign-in/.test( sent.subject ) ).map( ( sent ) => sent.message.match( /http\S*axle_sessions_not_me\S*/ ) ).find( Boolean )[ 0 ];
+// The link in core's "Application Password Created" email (WordPress 7.2 and later), for a key name.
+const keyEmail = ( name ) => mail().find( ( sent ) => /Application Password Created/.test( sent.subject ) && sent.message.includes( `Application password name: ${ name }` ) );
+const hasKeyEmail = () => '1' === wpEval( "echo (int) function_exists( 'wp_application_password_created_notification' );" );
+// Makes an application password through the REST API from a signed-in screen, as the profile's own form does.
+const addKey = ( page, userId, name ) =>
+	page.evaluate(
+		( [ id, label ] ) => new Promise( ( resolve, reject ) => window.wp.apiRequest( { path: `/wp/v2/users/${ id }/application-passwords`, method: 'POST', data: { name: label } } ).done( resolve ).fail( reject ) ),
+		[ userId, name ]
+	);
 // A field of a form on the page, whatever order WordPress prints its attributes in (7.2 sorts them).
 const field = ( page, name ) => page.locator( `input[name="${ name }"]` ).first().getAttribute( 'value' );
 const shared = () => JSON.parse( wp( 'axle-sessions', 'shared', '--fields=user,action,sessions,evidence,signed_out', '--format=json' ) );
@@ -1039,6 +1048,94 @@ test.describe( 'Axle Sessions', () => {
 			await key.dispose();
 			wpEval( `@unlink( WPMU_PLUGIN_DIR . '/axle-sessions-e2e-listen.php' ); delete_option( 'axle_sessions_e2e_seen' ); delete_option( 'axle_sessions_e2e_seen_apps' );` );
 		}
+	} );
+
+	test( '"This wasn\'t me" in the new application password email revokes that key and signs out the browser that made it', async ( { browser } ) => {
+		test.skip( ! hasKeyEmail(), 'WordPress sends this email from 7.2.' );
+		const other = await open( browser, 'alice', IPHONE );
+		const laptop = await open( browser, 'alice', CHROME );
+		await laptop.page.goto( '/wp-admin/profile.php' );
+		await addKey( laptop.page, id( 'alice' ), 'Deploy' );
+		await addKey( laptop.page, id( 'alice' ), 'Backup' );
+
+		// The link sits under core's line about the administrator, with what it does.
+		const sent = keyEmail( 'Deploy' );
+		expect( sent.to ).toBe( 'alice@example.com' );
+		expect( sent.message ).toMatch( /please contact the Site Administrator at\s+\S+@\S+\n\nIf you did not add it, open this link\. It revokes this application password, signs out the browser it was added from and tells a site administrator\./ );
+		const link = sent.message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ];
+
+		// Opening it, as a mail scanner does, changes nothing.
+		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		contexts.push( visitor );
+		const tab = await visitor.newPage();
+		expect( ( await tab.goto( link ) ).status() ).toBe( 200 );
+		await expect( tab ).toHaveTitle( /^Did you add this application password\?/ );
+		await expect( tab.locator( '#login' ) ).toContainText( 'An application password named "Deploy" was added' );
+		await expect( tab.locator( '#login' ) ).toContainText( 'The browser it was added from is signed out: Chrome on macOS.' );
+		await expect( tab.locator( '#login' ) ).toContainText( 'It has not been used yet.' );
+		await expect( tab.locator( '#login' ) ).not.toContainText( 'alice' );
+		expect( wp( 'user', 'application-password', 'list', 'alice', '--format=count' ) ).toBe( '2' );
+		expect( await signedIn( laptop.page ) ).toBe( true );
+
+		await tab.getByRole( 'button', { name: 'This wasn\'t me, revoke it' } ).click();
+		await expect( tab.locator( '#login' ) ).toContainText( 'Done. The application password "Deploy" was revoked' );
+		await expect( tab.locator( '#login' ) ).toContainText( 'The browser it was added from was signed out.' );
+
+		// Only that key, only that browser, and the password still works.
+		expect( JSON.parse( wp( 'user', 'application-password', 'list', 'alice', '--fields=name', '--format=json' ) ) ).toEqual( [ { name: 'Backup' } ] );
+		expect( await signedIn( laptop.page ) ).toBe( false );
+		expect( await signedIn( other.page ) ).toBe( true );
+		wp( 'user', 'check-password', 'alice', PASSWORD );
+
+		// The administrators are told, the report is listed, and the link works once.
+		const alert = mail().pop();
+		expect( alert.subject ).toContain( '"This wasn\'t me" report for alice' );
+		expect( alert.message ).toContain( 'Application password: Deploy' );
+		expect( alert.message ).toContain( 'In a signed-in browser of the account: Chrome on macOS' );
+		expect( mail().filter( ( m ) => /action=rp&/.test( m.message ) ) ).toHaveLength( 0 );
+		expect( JSON.parse( wp( 'axle-sessions', 'reports', '--format=json' ) )[ 0 ] ).toMatchObject( { user: 'alice', kind: 'app_password', scope: 'key', ended: 1, app_passwords: 'Deploy' } );
+		const history = JSON.parse( wp( 'axle-sessions', 'history', 'alice', '--fields=device,reason', '--format=json' ) );
+		expect( history.find( ( row ) => row.device === 'Chrome on macOS' ).reason ).toBe( 'not_me' );
+		expect( ( await tab.goto( link ) ).status() ).toBe( 404 );
+	} );
+
+	test( 'a key an administrator made for someone, or one made from WP-CLI, is only revoked and reported', async ( { page, browser } ) => {
+		test.skip( ! hasKeyEmail(), 'WordPress sends this email from 7.2.' );
+		const own = await open( browser, 'alice', IPHONE );
+		await page.goto( `/wp-admin/user-edit.php?user_id=${ id( 'alice' ) }` );
+		await addKey( page, id( 'alice' ), 'Made by admin' );
+		wp( 'user', 'application-password', 'create', 'alice', 'Made from CLI' );
+
+		const byAdmin = keyEmail( 'Made by admin' );
+		expect( byAdmin.message ).toContain( 'It revokes this application password and tells a site administrator.' );
+		expect( byAdmin.message ).not.toContain( 'signs out the browser' );
+		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		contexts.push( visitor );
+		const tab = await visitor.newPage();
+		await tab.goto( byAdmin.message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ] );
+		await expect( tab.locator( '#login' ) ).toContainText( 'It was added by another account on this site, so nobody is signed out.' );
+		await tab.getByRole( 'button', { name: 'This wasn\'t me, revoke it' } ).click();
+		await expect( tab.locator( '#login' ) ).toContainText( 'was revoked' );
+		expect( mail().pop().message ).toContain( 'By another account: admin. That account was not signed out.' );
+		expect( await signedIn( page ) ).toBe( true );
+		expect( await signedIn( own.page ) ).toBe( true );
+
+		await tab.goto( keyEmail( 'Made from CLI' ).message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ] );
+		await expect( tab.locator( '#login' ) ).toContainText( 'It was not added from a signed-in browser, so nobody is signed out.' );
+		await tab.getByRole( 'button', { name: 'This wasn\'t me, revoke it' } ).click();
+		expect( mail().pop().message ).toContain( 'Without a signed-in browser, such as WP-CLI' );
+		expect( wp( 'user', 'application-password', 'list', 'alice', '--format=count' ) ).toBe( '0' );
+		expect( await signedIn( own.page ) ).toBe( true );
+	} );
+
+	test( 'before WordPress 7.2, or with the link turned off, a new application password gets no link', async () => {
+		if ( hasKeyEmail() ) {
+			wp( 'axle-sessions', 'settings', '--not-me=off' );
+		}
+		wp( 'user', 'application-password', 'create', 'alice', 'Plain key' );
+		expect( mail().filter( ( m ) => m.message.includes( 'axle_sessions_not_me' ) ) ).toHaveLength( 0 );
+		expect( wpEval( `echo (int) is_array( get_user_meta( ${ id( 'alice' ) }, 'axle_sessions_not_me', true ) );` ) ).toBe( '0' );
+		expect( wp( 'user', 'application-password', 'list', 'alice', '--format=count' ) ).toBe( '1' );
 	} );
 
 	test( 'Sign everyone out revokes application passwords too, previews the count, keeps yours, and can be told not to', async ( { page, browser } ) => {

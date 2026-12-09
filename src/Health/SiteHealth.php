@@ -105,7 +105,7 @@ final class SiteHealth implements Service {
 				__( 'Someone reported a sign-in as "This wasn\'t me"', 'axle-sessions' ),
 				sprintf(
 					/* translators: %d: number of reports. */
-					_n( '%d sign-in was reported in the last 7 days by the owner of the account. The account was signed out and its password reset. Check the report, and ask the person how their password could have leaked.', '%d sign-ins were reported in the last 7 days by the owners of the accounts. Those accounts were signed out and their passwords reset. Check the reports, and ask the people how their passwords could have leaked.', count( $reports ), 'axle-sessions' ),
+					_n( '%d sign-in or new application password was reported in the last 7 days by the owner of the account. Check the report, and ask the person how someone else could have got in.', '%d sign-ins or new application passwords were reported in the last 7 days by the owners of the accounts. Check the reports, and ask the people how someone else could have got in.', count( $reports ), 'axle-sessions' ),
 					count( $reports )
 				),
 				sprintf( '<p><a href="%s">%s</a></p>', esc_url( SessionsPage::url() ), esc_html__( 'See the reports', 'axle-sessions' ) )

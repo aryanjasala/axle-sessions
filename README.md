@@ -43,6 +43,7 @@ WordPress already records every login: the browser, the IP address, when it star
 - **Privacy**: export and erase tools, privacy policy text, and shortened IP addresses on request
 - **WP-CLI** for everything, and a **Site Health** check
 - **This wasn't me**: the new device email has a signed, single-use link that signs the device out, makes the account choose a new password and tells an administrator. Opening it changes nothing until the person presses the button
+- **This wasn't me for new application passwords**: on WordPress 7.2 and later, the email core sends when an application password is added gets a link that revokes that key, signs out the browser it was added from and tells an administrator
 - **Sign-in history** on each profile: when and where an account signed in over the last 90 days, and how each session ended (signed out, expired, idle, from another device, by an administrator, limit reached, reported, password changed)
 - **A clear message on the login screen** saying why you were signed out and when, shown only to the browser that held the session
 - **Sign everyone out** for incidents: keep yourself, leave out roles, optionally retire every password, typed confirm, in batches, with WP-CLI

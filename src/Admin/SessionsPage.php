@@ -830,7 +830,7 @@ final class SessionsPage implements Service {
 		?>
 		<section class="axle-card axle-sessions-reports" aria-labelledby="axle-sessions-reports-title">
 			<h2 class="axle-card__title" id="axle-sessions-reports-title"><?php esc_html_e( 'Reported as "This wasn\'t me"', 'axle-sessions' ); ?></h2>
-			<p class="description"><?php esc_html_e( 'People who answered a new sign-in email by saying it was not them, in the last 30 days. Each report signed the account out and made its password stop working. The last column lists the application passwords it revoked.', 'axle-sessions' ); ?></p>
+			<p class="description"><?php esc_html_e( 'People who answered a security email by saying it was not them, in the last 30 days. A reported sign-in signed the account out and made its password stop working. A reported application password was revoked, and the browser it was added from was signed out. The last column lists the application passwords each report revoked.', 'axle-sessions' ); ?></p>
 			<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Reports', 'axle-sessions' ); ?>">
 				<table class="widefat striped axle-sessions-report-table">
 					<thead>
@@ -854,8 +854,9 @@ final class SessionsPage implements Service {
 									<?php else : ?>
 										<?php esc_html_e( 'Deleted user', 'axle-sessions' ); ?>
 									<?php endif; ?>
+									<br><span class="description"><?php echo esc_html( 'app_password' === NotMe::kind( $event ) ? __( 'New application password', 'axle-sessions' ) : __( 'Sign-in', 'axle-sessions' ) ); ?></span>
 								</td>
-								<td data-colname="<?php esc_attr_e( 'Device', 'axle-sessions' ); ?>"><?php echo esc_html( (string) $event['device'] ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Device', 'axle-sessions' ); ?>"><?php echo '' !== (string) $event['device'] ? esc_html( (string) $event['device'] ) : '<span class="axle-muted">' . esc_html__( 'Not from a browser', 'axle-sessions' ) . '</span>'; ?></td>
 								<td class="axle-sessions-ip" data-colname="<?php esc_attr_e( 'IP address', 'axle-sessions' ); ?>"><?php echo esc_html( '' !== $event['ip'] ? (string) $event['ip'] : __( 'Unknown', 'axle-sessions' ) ); ?></td>
 								<td data-colname="<?php esc_attr_e( 'Reported', 'axle-sessions' ); ?>"><?php echo wp_kses( AxleUi::relative_time( (int) $event['time'] ), Display::ALLOWED ); ?></td>
 								<td data-colname="<?php esc_attr_e( 'Sessions signed out', 'axle-sessions' ); ?>"><?php echo esc_html( number_format_i18n( (int) $event['ended'] ) ); ?></td>

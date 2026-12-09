@@ -61,6 +61,59 @@ final class AppPasswords {
 	}
 
 	/**
+	 * One application password, described without its secret.
+	 *
+	 * @param int    $user_id User ID.
+	 * @param string $uuid    Its UUID.
+	 * @return array{uuid: string, name: string, created: int, last_used: int, last_ip: string}|null Null when it does not exist.
+	 */
+	public static function get( int $user_id, string $uuid ): ?array {
+		if ( $user_id < 1 || '' === $uuid || ! self::is_supported() ) {
+			return null;
+		}
+
+		$item = \WP_Application_Passwords::get_user_application_password( $user_id, $uuid );
+		if ( ! is_array( $item ) ) {
+			return null;
+		}
+
+		return array(
+			'uuid'      => (string) $item['uuid'],
+			'name'      => (string) $item['name'],
+			'created'   => (int) $item['created'],
+			'last_used' => (int) ( $item['last_used'] ?? 0 ),
+			'last_ip'   => (string) ( $item['last_ip'] ?? '' ),
+		);
+	}
+
+	/**
+	 * Revokes one application password.
+	 *
+	 * @param int    $user_id User ID.
+	 * @param string $uuid    Its UUID.
+	 * @param string $context not_me, or a caller's own.
+	 * @return array{uuid: string, name: string, created: int, last_used: int}|null The revoked password, or null when there was none.
+	 */
+	public static function revoke_one( int $user_id, string $uuid, string $context ): ?array {
+		$item = self::get( $user_id, $uuid );
+		if ( null === $item || true !== \WP_Application_Passwords::delete_application_password( $user_id, $uuid ) ) {
+			return null;
+		}
+
+		$row = array(
+			'uuid'      => $item['uuid'],
+			'name'      => $item['name'],
+			'created'   => $item['created'],
+			'last_used' => $item['last_used'],
+		);
+
+		/** This action is documented in src/AppPasswords.php */
+		do_action( 'axle_sessions_app_passwords_revoked', $user_id, array( $row ), $context );
+
+		return $row;
+	}
+
+	/**
 	 * Revokes a user's application passwords.
 	 *
 	 * @param int    $user_id User ID.

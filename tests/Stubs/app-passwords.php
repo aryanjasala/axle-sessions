@@ -21,6 +21,15 @@ if ( ! class_exists( 'WP_Application_Passwords' ) ) {
 			return self::$store[ $user_id ] ?? array();
 		}
 
+		public static function get_user_application_password( $user_id, $uuid ) {
+			foreach ( self::$store[ $user_id ] ?? array() as $item ) {
+				if ( $item['uuid'] === $uuid ) {
+					return $item;
+				}
+			}
+			return null;
+		}
+
 		public static function delete_application_password( $user_id, $uuid ) {
 			foreach ( self::$store[ $user_id ] ?? array() as $index => $item ) {
 				if ( $item['uuid'] === $uuid ) {

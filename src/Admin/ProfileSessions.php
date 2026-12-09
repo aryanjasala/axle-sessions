@@ -271,41 +271,67 @@ final class ProfileSessions implements Service {
 	 */
 	private function render_reports( \WP_User $user ): void {
 		foreach ( $this->not_me->events( $user->ID, 30 ) as $event ) {
+			$key = 'app_password' === NotMe::kind( $event );
 			?>
 			<div class="notice notice-error inline axle-sessions-report">
 				<p>
 					<span class="axle-badge axle-badge--error"><?php esc_html_e( 'Reported', 'axle-sessions' ); ?></span>
-					<strong><?php esc_html_e( 'A sign-in was reported as "This wasn\'t me".', 'axle-sessions' ); ?></strong>
+					<strong><?php echo esc_html( $key ? __( 'A new application password was reported as "This wasn\'t me".', 'axle-sessions' ) : __( 'A sign-in was reported as "This wasn\'t me".', 'axle-sessions' ) ); ?></strong>
 				</p>
 				<p>
 					<?php
-					echo wp_kses(
-						sprintf(
-							/* translators: 1: browser and system, 2: IP address, 3: relative time, such as "2 hours ago". */
-							esc_html__( '%1$s from %2$s, reported %3$s.', 'axle-sessions' ),
-							esc_html( (string) $event['device'] ),
-							esc_html( '' !== $event['ip'] ? (string) $event['ip'] : __( 'an unknown address', 'axle-sessions' ) ),
-							AxleUi::relative_time( (int) $event['time'] )
-						),
-						Display::ALLOWED
-					);
-					echo ' ';
-					echo esc_html(
-						sprintf(
-							/* translators: %s: number of sessions. */
-							_n( '%s session was signed out and the password stopped working.', '%s sessions were signed out and the password stopped working.', (int) $event['ended'], 'axle-sessions' ),
-							number_format_i18n( (int) $event['ended'] )
-						)
-					);
-					if ( '' !== NotMe::app_password_names( $event ) ) {
+					if ( $key ) {
+						echo wp_kses(
+							sprintf(
+								/* translators: 1: name of the application password, 2: relative time, such as "2 hours ago". */
+								esc_html__( '"%1$s", reported %2$s.', 'axle-sessions' ),
+								esc_html( '' !== (string) ( $event['key'] ?? '' ) ? (string) $event['key'] : __( '(no name)', 'axle-sessions' ) ),
+								AxleUi::relative_time( (int) $event['time'] )
+							),
+							Display::ALLOWED
+						);
+						echo ' ';
+						echo esc_html( $event['app_passwords'] ? __( 'It was revoked.', 'axle-sessions' ) : __( 'It had already been removed.', 'axle-sessions' ) );
+						if ( (int) $event['ended'] > 0 ) {
+							echo ' ';
+							echo esc_html(
+								sprintf(
+									/* translators: 1: browser and system, 2: IP address. */
+									__( 'The browser it was added from (%1$s, %2$s) was signed out.', 'axle-sessions' ),
+									(string) $event['device'],
+									'' !== $event['ip'] ? (string) $event['ip'] : __( 'an unknown address', 'axle-sessions' )
+								)
+							);
+						}
+					} else {
+						echo wp_kses(
+							sprintf(
+								/* translators: 1: browser and system, 2: IP address, 3: relative time, such as "2 hours ago". */
+								esc_html__( '%1$s from %2$s, reported %3$s.', 'axle-sessions' ),
+								esc_html( (string) $event['device'] ),
+								esc_html( '' !== $event['ip'] ? (string) $event['ip'] : __( 'an unknown address', 'axle-sessions' ) ),
+								AxleUi::relative_time( (int) $event['time'] )
+							),
+							Display::ALLOWED
+						);
 						echo ' ';
 						echo esc_html(
 							sprintf(
-								/* translators: %s: names of the application passwords. */
-								__( 'Application passwords revoked: %s.', 'axle-sessions' ),
-								NotMe::app_password_names( $event )
+								/* translators: %s: number of sessions. */
+								_n( '%s session was signed out and the password stopped working.', '%s sessions were signed out and the password stopped working.', (int) $event['ended'], 'axle-sessions' ),
+								number_format_i18n( (int) $event['ended'] )
 							)
 						);
+						if ( '' !== NotMe::app_password_names( $event ) ) {
+							echo ' ';
+							echo esc_html(
+								sprintf(
+									/* translators: %s: names of the application passwords. */
+									__( 'Application passwords revoked: %s.', 'axle-sessions' ),
+									NotMe::app_password_names( $event )
+								)
+							);
+						}
 					}
 					?>
 				</p>
