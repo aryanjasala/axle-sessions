@@ -37,19 +37,19 @@ WordPress already records every login: the browser, the IP address, when it star
 - **Sign out** one session, or every session except this one
 - **Users > Sessions**: every active session on the site, with search by user or IP, a role filter, sorting, paging and bulk sign out
 - **Sessions column** on the Users list, linked to each user's sessions
-- **Per-role policies**: sessions at once (sign out the oldest or refuse the login), idle timeout, and session length with and without "Remember Me"
+- Per-role policies: sessions at once (sign out the oldest or refuse the login), idle timeout, and session length with and without "Remember Me"
 - **New device email** when someone signs in from a browser and network not seen in 30 days
-- **Shared login detection**: a "Possibly shared" badge with the reasons when an account's sessions look like more than one person, and per role a choice to also email or keep only the newest session
-- **Privacy**: export and erase tools, privacy policy text, and shortened IP addresses on request
-- **WP-CLI** for everything, and a **Site Health** check
+- Shared login detection: a "Possibly shared" badge with the reasons when an account's sessions look like more than one person, and per role a choice to also email or keep only the newest session
+- Privacy: export and erase tools, privacy policy text, and shortened IP addresses on request
+- WP-CLI for everything, and a Site Health check
 - **This wasn't me**: the new device email has a signed, single-use link that signs the device out, makes the account choose a new password and tells an administrator. Opening it changes nothing until the person presses the button
-- **This wasn't me for new application passwords**: on WordPress 7.2 and later, the email core sends when an application password is added gets a link that revokes that key, signs out the browser it was added from and tells an administrator
+- This wasn't me for new application passwords: on WordPress 7.2 and later, the email core sends when an application password is added gets a link that revokes that key, signs out the browser it was added from and tells an administrator
 - **Sign-in history** on each profile: when and where an account signed in over the last 90 days, and how each session ended (signed out, expired, idle, from another device, by an administrator, limit reached, reported, password changed)
-- **A clear message on the login screen** saying why you were signed out and when, shown only to the browser that held the session
+- A message on the login screen saying why you were signed out and when, shown only to the browser that held the session
 - **Sign everyone out** for incidents: keep yourself, leave out roles, optionally retire every password, typed confirm, in batches, with WP-CLI
-- **Close every door**: "This wasn't me" and "Sign everyone out" also revoke application passwords, so a key made in a hijacked session stops working. The incident form shows the count first
-- **Let me in by ending the other device**: a login refused over the limit shows the person's other devices after the password (and Two Factor) check, and lets them end one and sign in without typing the password again
-- **One screen**: the policies are the Policies tab on Users > Sessions, and the old Settings address redirects there
+- Application passwords too: "This wasn't me" and "Sign everyone out" also revoke application passwords, so a key made in a hijacked session stops working. The incident form shows the count first
+- Let me in by ending the other device: a login refused over the limit shows the person's other devices after the password (and Two Factor) check, and lets them end one and sign in without typing the password again
+- One screen: the policies are the Policies tab on Users > Sessions, and the old Settings address redirects there
 
 ## Install
 

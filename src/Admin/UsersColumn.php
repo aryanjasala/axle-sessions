@@ -49,7 +49,7 @@ final class UsersColumn implements Service {
 	}
 
 	/**
-	 * Adds the column.
+	 * Adds the Sessions column to the Users list, for people who may see every session.
 	 *
 	 * @param array $columns Columns.
 	 * @return array
