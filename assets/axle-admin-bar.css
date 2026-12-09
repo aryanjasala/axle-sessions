@@ -2,14 +2,26 @@
  * Axle admin-bar items on phones. Core hides every top-level node it does not
  * know below 782 px; nodes marked by AxleUi::admin_bar_mobile() stay, as an icon
  * like core's own (core already hides .ab-label visually at that width).
+ *
+ * At 600 px and below (where core itself starts dropping items) two or more Axle
+ * items fold into one item, #wp-admin-bar-axle-more, whose menu holds each
+ * plugin's item followed by its own links. So the phone bar has room for at most
+ * one Axle icon whatever the number of Axle plugins. AxleUi::fold_admin_bar() builds it.
+ *
  * Generated from _dev/repo-template. Do not edit it in a plugin.
  */
 
-#wpadminbar li.axle-ab-mobile > .ab-item .ab-icon.dashicons {
+#wpadminbar li.axle-ab-mobile > .ab-item .ab-icon.dashicons,
+#wpadminbar li.axle-ab-more > .ab-item .ab-icon.dashicons {
 	width: auto;
 	height: auto;
 	font-size: 20px;
 	line-height: 1;
+}
+
+/* The fold only shows on phones. */
+#wpadminbar li#wp-admin-bar-axle-more {
+	display: none;
 }
 
 @media screen and (max-width: 782px) {
@@ -17,14 +29,16 @@
 		display: block;
 	}
 
-	#wpadminbar li.axle-ab-mobile > .ab-item {
+	#wpadminbar li.axle-ab-mobile > .ab-item,
+	#wpadminbar li.axle-ab-more > .ab-item {
 		width: 52px;
 		padding: 0;
 		text-align: center;
 		overflow: hidden;
 	}
 
-	#wpadminbar li.axle-ab-mobile > .ab-item .ab-icon.dashicons {
+	#wpadminbar li.axle-ab-mobile > .ab-item .ab-icon.dashicons,
+	#wpadminbar li.axle-ab-more > .ab-item .ab-icon.dashicons {
 		font: normal 32px/46px dashicons !important;
 		float: none;
 		display: block;
@@ -33,5 +47,30 @@
 		margin: 0;
 		padding: 0;
 		top: 0;
+	}
+}
+
+@media screen and (max-width: 600px) {
+	/* Two classes and two ids: beats the rule above in older copies of this file too. */
+	#wpadminbar #wp-toolbar > ul > li.axle-ab-mobile.axle-ab-folded {
+		display: none;
+	}
+
+	#wpadminbar #wp-toolbar > ul > li#wp-admin-bar-axle-more {
+		display: block;
+	}
+
+	/* Each plugin's item in the fold in bold, its own links indented under it. */
+	#wpadminbar #wp-admin-bar-axle-more .ab-sub-wrapper .ab-item {
+		height: auto;
+		white-space: normal;
+	}
+
+	#wpadminbar #wp-admin-bar-axle-more-default > li.axle-ab-more-item > .ab-item {
+		font-weight: 600;
+	}
+
+	#wpadminbar #wp-admin-bar-axle-more-default > li.axle-ab-more-child > .ab-item {
+		padding-inline-start: 32px;
 	}
 }

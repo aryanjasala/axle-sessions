@@ -741,11 +741,10 @@ final class SessionsPage implements Service {
 					<input type="hidden" name="shared" value="1">
 				<?php endif; ?>
 				<?php
+				// Core's order: the search box floats top right, beside the views.
+				$table->search_box( __( 'Search sessions', 'axle-sessions' ), 'axle-sessions-search' );
 				$table->views();
 				?>
-				<div class="axle-toolbar">
-					<?php $table->search_box( __( 'Search sessions', 'axle-sessions' ), 'axle-sessions-search' ); ?>
-				</div>
 				<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Sessions', 'axle-sessions' ); ?>">
 					<?php $table->display(); ?>
 				</div>
@@ -791,11 +790,9 @@ final class SessionsPage implements Service {
 
 		$can_settings = current_user_can( Access::settings_capability() );
 		?>
-		<section class="axle-card axle-sessions-steps" aria-labelledby="axle-sessions-steps-title">
-			<div class="axle-card__head">
-				<h2 class="axle-card__title" id="axle-sessions-steps-title"><?php esc_html_e( 'Get started', 'axle-sessions' ); ?></h2>
-				<a class="button-link" href="<?php echo esc_url( wp_nonce_url( self::url( array( 'action' => 'dismiss_steps' ) ), 'axle_sessions_dismiss_steps' ) ); ?>"><?php esc_html_e( 'Dismiss', 'axle-sessions' ); ?></a>
-			</div>
+		<section class="axle-card axle-card--dismissible axle-sessions-steps" aria-labelledby="axle-sessions-steps-title">
+			<h2 class="axle-card__title" id="axle-sessions-steps-title"><?php esc_html_e( 'Get started', 'axle-sessions' ); ?></h2>
+			<?php AxleUi::dismiss_link( wp_nonce_url( self::url( array( 'action' => 'dismiss_steps' ) ), 'axle_sessions_dismiss_steps' ) ); ?>
 			<ol class="axle-steps">
 				<?php foreach ( $steps as $step ) : ?>
 					<li class="axle-step">
@@ -930,7 +927,7 @@ final class SessionsPage implements Service {
 			<?php if ( $error ) : ?>
 				<div class="notice notice-error inline"><p><?php esc_html_e( 'The confirmation words did not match, so nobody was signed out. Type them exactly as shown and try again.', 'axle-sessions' ); ?></p></div>
 			<?php endif; ?>
-			<form method="post" action="<?php echo esc_url( self::url() ); ?>" class="axle-confirm axle-confirm--danger axle-sessions-incident-form" role="group" aria-labelledby="axle-sessions-incident-title">
+			<form method="post" action="<?php echo esc_url( self::url() ); ?>" class="axle-card axle-card--danger axle-sessions-incident-form" aria-labelledby="axle-sessions-incident-title">
 				<h2 class="axle-card__title" id="axle-sessions-incident-title"><?php esc_html_e( 'Sign everyone out?', 'axle-sessions' ); ?></h2>
 				<p>
 					<?php
@@ -982,22 +979,25 @@ final class SessionsPage implements Service {
 						<span class="description"><?php esc_html_e( 'Every current password stops working, including for people who are not signed in now. Each person has to use "Lost your password?" to choose a new one. No emails are sent. Your own password is left alone so you can still sign in.', 'axle-sessions' ); ?></span>
 					</p>
 				</fieldset>
-				<p>
-					<label for="axle-sessions-typed">
-						<?php
-						printf(
-							/* translators: %s: the words to type, such as SIGN OUT. */
-							esc_html__( 'Type %s to confirm', 'axle-sessions' ),
-							'<strong>' . esc_html( $word ) . '</strong>'
-						);
-						?>
-					</label><br>
-					<input type="text" id="axle-sessions-typed" name="axle_sessions_typed" class="regular-text" autocomplete="off" spellcheck="false" data-axle-sessions-typed="<?php echo esc_attr( $word ); ?>">
-				</p>
-				<p class="axle-actions">
-					<button type="submit" class="button axle-button--danger" data-axle-sessions-typed-button><?php esc_html_e( 'Sign everyone out', 'axle-sessions' ); ?></button>
-					<a class="button-link" href="<?php echo esc_url( self::url() ); ?>"><?php esc_html_e( 'Cancel', 'axle-sessions' ); ?></a>
-				</p>
+				<div class="axle-confirm axle-confirm--danger" role="group" aria-labelledby="axle-sessions-typed-label">
+					<p class="axle-confirm__title" id="axle-sessions-typed-label"><?php esc_html_e( 'This cannot be undone.', 'axle-sessions' ); ?></p>
+					<p>
+						<label for="axle-sessions-typed">
+							<?php
+							printf(
+								/* translators: %s: the words to type, such as SIGN OUT. */
+								esc_html__( 'Type %s to confirm', 'axle-sessions' ),
+								'<strong>' . esc_html( $word ) . '</strong>'
+							);
+							?>
+						</label><br>
+						<input type="text" id="axle-sessions-typed" name="axle_sessions_typed" class="regular-text" autocomplete="off" spellcheck="false" data-axle-sessions-typed="<?php echo esc_attr( $word ); ?>">
+					</p>
+					<p class="axle-actions">
+						<button type="submit" class="button axle-button--danger" data-axle-sessions-typed-button><?php esc_html_e( 'Sign everyone out', 'axle-sessions' ); ?></button>
+						<a class="button-link" href="<?php echo esc_url( self::url() ); ?>"><?php esc_html_e( 'Cancel', 'axle-sessions' ); ?></a>
+					</p>
+				</div>
 			</form>
 			<?php AxleUi::footer(); ?>
 		</div>
@@ -1090,7 +1090,7 @@ final class SessionsPage implements Service {
 				<p><a class="button" href="<?php echo esc_url( $cancel ); ?>"><?php esc_html_e( 'Back to sessions', 'axle-sessions' ); ?></a></p>
 			<?php else : ?>
 				<form method="post" action="<?php echo esc_url( self::url() ); ?>" class="axle-confirm axle-confirm--danger axle-sessions-confirm">
-					<h2 class="axle-card__title" id="axle-sessions-confirm-title"><?php echo esc_html( $title ); ?></h2>
+					<h2 class="axle-card__title axle-confirm__title" id="axle-sessions-confirm-title"><?php echo esc_html( $title ); ?></h2>
 					<p><?php echo wp_kses_post( self::confirm_message( $users, $sessions, $self ) ); ?></p>
 					<p><?php esc_html_e( 'Signing out cannot be undone. Each person can sign in again with their password.', 'axle-sessions' ); ?></p>
 					<?php if ( ! $single ) : ?>

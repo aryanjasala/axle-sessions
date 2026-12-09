@@ -1,12 +1,12 @@
 /* Axle Sessions: profile section, Users > Sessions and the settings screen.
-   Layout only: the look comes from axle-ui.css. Prefix: axle-sessions- */
+   Layout only: the look comes from axle-ui.css. Prefix: axle-sessions-
+   Directions are logical, so the file serves right-to-left sites too. */
 .axle-sessions-sessions {
 	max-width: 1100px;
 	margin-top: 8px;
 }
 
-.axle-sessions-sessions td,
-.axle-sessions-page .wp-list-table td {
+.axle-sessions-sessions td {
 	vertical-align: middle;
 }
 
@@ -29,14 +29,8 @@
 }
 
 .axle-sessions-badge {
-	margin-left: 4px;
+	margin-inline-start: 4px;
 	vertical-align: middle;
-}
-
-.axle-sessions-sessions .axle-sessions-session.is-current > td,
-.axle-sessions-page .wp-list-table .axle-sessions-session.is-current > th,
-.axle-sessions-page .wp-list-table .axle-sessions-session.is-current > td {
-	background: var(--axle-info-bg);
 }
 
 .axle-sessions-page .wp-list-table .column-user {
@@ -48,11 +42,7 @@
 }
 
 .axle-sessions-actions {
-	text-align: right;
-}
-
-.axle-sessions-ip {
-	font-family: Consolas, Monaco, monospace;
+	text-align: end;
 }
 
 .axle-sessions-user {
@@ -85,7 +75,6 @@
 	margin: 24px 0;
 }
 
-.axle-sessions-profile .axle-sessions-empty,
 .axle-sessions-profile .axle-sessions-confirm {
 	max-width: 760px;
 }
@@ -96,7 +85,7 @@
 }
 
 .axle-sessions-confirm-users {
-	margin-left: 1.5em;
+	margin-inline-start: 1.5em;
 	list-style: disc;
 }
 
@@ -114,12 +103,14 @@
 }
 
 .axle-sessions-shared-evidence {
-	margin: 0.5em 0 0.5em 1.5em;
+	margin: 0.5em 0;
+	margin-inline-start: 1.5em;
 	list-style: disc;
 }
 
 .axle-sessions-shared-sessions {
-	margin: 4px 0 8px 1.5em;
+	margin: 4px 0 8px;
+	margin-inline-start: 1.5em;
 	list-style: circle;
 }
 
@@ -171,20 +162,21 @@
 		font-weight: 600;
 	}
 
+	/* The field keeps to its side of the label instead of running past the card. */
+	.axle-sessions-policies td[data-colname] select {
+		flex: 0 1 60%;
+		min-width: 0;
+		max-width: 60%;
+	}
+
 	.axle-sessions-actions {
-		text-align: left;
+		text-align: start;
 	}
 
 	.axle-sessions-page .wp-list-table .column-user,
 	.axle-sessions-page .wp-list-table .column-device {
 		width: auto;
 	}
-}
-
-/* Until axle-ui.css does it: the danger button text, #d63638, is 4.4:1 on core's button background in WordPress 6.x. */
-.axle-sessions-page .button.axle-button--danger,
-.axle-sessions-profile .button.axle-button--danger {
-	color: var(--axle-error-text);
 }
 
 /* Sign-in history, reports and "Sign everyone out". */
@@ -199,7 +191,8 @@
 
 .axle-sessions-page .axle-sessions-spinner {
 	float: none;
-	margin: 0 4px 0 0;
+	margin: 0;
+	margin-inline-end: 4px;
 	vertical-align: middle;
 }
 
@@ -216,7 +209,8 @@
 }
 
 .axle-sessions-incident-log {
-	margin: 0 0 0 1.5em;
+	margin: 0;
+	margin-inline-start: 1.5em;
 	list-style: disc;
 }
 
@@ -231,28 +225,4 @@
 /* Links inside table cells keep their underline, so they do not rely on colour alone. */
 .axle-sessions-page .axle-sessions-report-table td a {
 	text-decoration: underline;
-}
-
-/* On a phone the search box sits under the views instead of floating beside them. */
-@media screen and (max-width: 782px) {
-	.axle-sessions-page .subsubsub {
-		float: none;
-		margin: 8px 0;
-	}
-
-	.axle-sessions-page .search-box {
-		float: none;
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-		width: 100%;
-		margin: 8px 0;
-		position: static;
-	}
-
-	.axle-sessions-page .search-box input[type="search"] {
-		flex: 1 1 140px;
-		min-width: 0;
-		margin: 0;
-	}
 }

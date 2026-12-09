@@ -85,5 +85,22 @@ if ( ! class_exists( 'WP_List_Table' ) ) {
 	 */
 	class WP_List_Table {
 		public function __construct( $args = array() ) {}
+
+		/**
+		 * Core's markup: one span per action, its key as the class, and the toggle.
+		 */
+		protected function row_actions( $actions, $always_visible = false ) {
+			$out = '<div class="row-actions">';
+			$i   = 0;
+			foreach ( $actions as $action => $link ) {
+				++$i;
+				$out .= "<span class='$action'>{$link}" . ( $i < count( $actions ) ? ' | ' : '' ) . '</span>';
+			}
+			return $out . '</div><button type="button" class="toggle-row"><span class="screen-reader-text">Show more details</span></button>';
+		}
+
+		protected function handle_row_actions( $item, $column_name, $primary ) {
+			return $column_name === $primary ? '<button type="button" class="toggle-row"><span class="screen-reader-text">Show more details</span></button>' : '';
+		}
 	}
 }
