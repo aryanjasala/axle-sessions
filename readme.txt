@@ -49,7 +49,7 @@ Sessions hold an IP address and a browser string. The plugin takes part in Tools
 
 = WP-CLI =
 
-* `wp axle-sessions list [--user=<user>]` lists active sessions with their handles.
+* `wp axle-sessions list [--for=<user>]` lists active sessions with their handles.
 * `wp axle-sessions revoke <handle>` signs out one session.
 * `wp axle-sessions sign-out <user>` signs a user out everywhere.
 * `wp axle-sessions prune` removes expired sessions and signs out idle ones.
@@ -100,7 +100,7 @@ No. By default it only shows a badge. Signing out every session but the newest i
 
 = Is the "This wasn't me" link safe? =
 
-The link holds a random token, and only a hash of it is stored. It is tied to one account and one session, works once, and expires after 7 days. Opening it only shows a page, so mail scanners that follow links do nothing. A wrong or used link gets the same page, and many wrong guesses from one address are slowed down. You can turn it off in the settings.
+The link holds a random token, and only a hash of it is stored. It is tied to one account and one session, works once, and expires after 7 days. Opening it only shows a page, so mail scanners that follow links do nothing. The reset link only goes to the address the alert was sent to. A wrong or used link gets the same page, and many wrong guesses from one address are slowed down. Behind a proxy or CDN, use the `axle_sessions_rate_limit_ip` filter so visitors are counted apart. You can turn it off in the settings.
 
 = Why does "Sign everyone out" not email people? =
 
@@ -108,7 +108,7 @@ An incident is a bad time for a mass email. People who are signed out see a mess
 
 = Does it work on multisite? =
 
-Yes. Users and their sessions are shared by the network, so the all-sessions screen and the settings live in Network Admin, and only network administrators change the settings. Device memory, sign-in history and reports are kept per user for the whole network. The hourly clean-up runs from the main site. Policies follow the roles a user has on the site they are using. People who may not edit other users see only their own sessions, on their profile.
+Yes. Users and their sessions are shared by the network, so the all-sessions screen and the settings live in Network Admin, and only network administrators change the settings. Device memory, sign-in history and reports are kept per user for the whole network. The hourly clean-up runs from the main site. Policies follow the roles a user has on the site they are using. Super admins get the Administrator policy on every site, and someone with no role on a site gets the policy of their roles on their primary site. People who may not edit other users see only their own sessions, on their profile.
 
 = My host or another plugin stores sessions in Redis. Will this work? =
 

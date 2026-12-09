@@ -69,7 +69,7 @@ Set a policy for a role, then find and sign out a session from the command line:
 
 ```sh
 wp axle-sessions set-policy administrator --max-sessions=2 --idle-minutes=30
-wp axle-sessions list --user=maria
+wp axle-sessions list --for=maria
 wp axle-sessions revoke 7-9f86d081884c7d659a2feaa0
 ```
 

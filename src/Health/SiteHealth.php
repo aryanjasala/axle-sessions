@@ -128,10 +128,18 @@ final class SiteHealth implements Service {
 			'good',
 			__( 'Login sessions are managed', 'axle-sessions' ),
 			sprintf(
-				/* translators: 1: number of sessions, 2: number of users. */
-				_n( '%1$d active session across %2$d users. Administrator sessions are limited or time out when idle.', '%1$d active sessions across %2$d users. Administrator sessions are limited or time out when idle.', $totals['sessions'], 'axle-sessions' ),
-				$totals['sessions'],
-				$totals['users']
+				/* translators: 1: number of sessions, such as "3 active sessions", 2: number of users, such as "2 users". */
+				__( '%1$s across %2$s. Administrator sessions are limited or time out when idle.', 'axle-sessions' ),
+				sprintf(
+					/* translators: %s: number of sessions. */
+					_n( '%s active session', '%s active sessions', $totals['sessions'], 'axle-sessions' ),
+					number_format_i18n( $totals['sessions'] )
+				),
+				sprintf(
+					/* translators: %s: number of users. */
+					_n( '%s user', '%s users', $totals['users'], 'axle-sessions' ),
+					number_format_i18n( $totals['users'] )
+				)
 			),
 			sprintf( '<p><a href="%s">%s</a></p>', esc_url( SessionsPage::url() ), esc_html__( 'See all sessions', 'axle-sessions' ) )
 		);

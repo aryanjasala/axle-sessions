@@ -293,7 +293,7 @@ final class ProfileSessions implements Service {
 					echo esc_html(
 						sprintf(
 							/* translators: %s: number of sessions. */
-							_n( '%s session was signed out and the password was reset.', '%s sessions were signed out and the password was reset.', (int) $event['ended'], 'axle-sessions' ),
+							_n( '%s session was signed out and the password stopped working.', '%s sessions were signed out and the password stopped working.', (int) $event['ended'], 'axle-sessions' ),
 							number_format_i18n( (int) $event['ended'] )
 						)
 					);
@@ -326,7 +326,7 @@ final class ProfileSessions implements Service {
 		<?php
 		if ( $days < 1 ) {
 			?>
-			<div class="axle-empty axle-sessions-empty"><p><?php esc_html_e( 'Sign-in history is turned off. Turn it on in the User Sessions settings to see when and where this account signs in.', 'axle-sessions' ); ?></p></div>
+			<div class="axle-empty axle-sessions-empty"><p><?php esc_html_e( 'Sign-in history is turned off. An administrator can turn it on in the Policies tab of the Sessions screen to see when and where this account signs in.', 'axle-sessions' ); ?></p></div>
 			<?php
 			return;
 		}

@@ -18,7 +18,7 @@ Sessions from before the plugin was active have no `last_seen` yet. They count a
 
 ## Policies
 
-Set per role on the **Policies** tab of Users > Sessions (**Network Admin > Users > Sessions** on multisite; the old Settings > User Sessions address redirects there) or with `wp axle-sessions set-policy`. A user with several roles gets the most generous value of each: no limit beats any limit, and a longer limit beats a shorter one. Users with no role on the site have no limits.
+Set per role on the **Policies** tab of Users > Sessions (**Network Admin > Users > Sessions** on multisite; the old Settings > User Sessions address redirects there) or with `wp axle-sessions set-policy`. A user with several roles gets the most generous value of each: no limit beats any limit, and a longer limit beats a shorter one. Users with no role have no limits. On multisite, super admins get the Administrator policy on every site, and a user with no role on the current site gets the policy of their roles on their primary site (`axle_sessions_policy_roles`).
 
 | Setting | 0 means | Effect |
 | --- | --- | --- |
@@ -85,9 +85,10 @@ On profiles that show the sessions table, core's own "Log Out Everywhere Else" r
 On by default, and only used when the new device email is on. The email gets a link to `wp-login.php?action=axle_sessions_not_me&axle_sessions_key=<user ID>.<token>`. It works for 7 days (`axle_sessions_not_me_lifetime`) and once.
 
 - The link opens a page with no login needed. It says which device signed in and what pressing the button does. Opening it (a mail scanner does) changes nothing.
-- Pressing **This wasn't me, secure the account** signs the account out everywhere (setting: or only the reported session), replaces the password with one nobody knows, **revokes every application password of the account**, emails a reset link to the address on the account, records the report and emails the administrators (`axle_sessions_not_me_recipients`).
+- Pressing **This wasn't me, secure the account** signs the account out everywhere (setting: or only the reported session; the new password then ends the others too), replaces the password with one nobody knows, **revokes every application password of the account**, emails a reset link to the address the new device email went to, records the report and emails the administrators (`axle_sessions_not_me_recipients`).
+- When the address on the account changed after the new device email went out, no reset link is sent. The administrators' email gives both addresses, so they can put the old one back if the owner did not make the change. The report then has `email_changed` set.
 - The token is random. Only a keyed hash is stored in the `axle_sessions_not_me` user meta, with the user, the session handle and the expiry. Hashes are compared in constant time, the link is deleted before anything happens, and at most 5 links per user are kept.
-- A wrong, expired or used link gets the same page. More than 10 wrong keys from one address in 15 minutes get a 429 (`axle_sessions_not_me_attempts`).
+- A wrong, expired or used link gets the same page. More than 10 wrong keys from one address in 15 minutes get a 429 (`axle_sessions_not_me_attempts`, `axle_sessions_rate_limit_window`). Behind a proxy or CDN, pass the visitor's address with `axle_sessions_rate_limit_ip`, or every visitor shares one count.
 - The confirm page lists the application passwords that will be revoked. Opening it changes nothing.
 - Reports (user, device, IP address as stored, time, sessions signed out, names of the application passwords revoked) show on the profile, on Users > Sessions for 30 days, in Site Health for 7 days, in `wp axle-sessions reports` and nowhere else. Up to 50 are kept.
 
@@ -95,13 +96,17 @@ On by default, and only used when the new device email is on. The email gets a l
 
 Kept in the `axle_sessions_history` user meta, newest first: handle, device, IP address (shortened when that setting is on), start, last active, end, how it ended and who did it. It is written only when a session starts or ends, never on ordinary requests, trimmed on every write to the retention time (**Keep sign-in history for**, default 90 days, 0 keeps none) and to 100 entries (`axle_sessions_history_limit`), and cleaned hourly for users who never return. A session that ran out on its own is shown as expired once its time has passed. Sessions that started before the plugin was updated appear while active, and get an entry when they end.
 
+## When a password changes
+
+WordPress does not delete sessions when a password changes. Their cookies stop working, but the sessions stay stored until they expire. Axle Sessions removes them at once, so they no longer show as signed in or count towards the session limit, and the history records them as "Password changed". When people change their own password on their profile, core gives the browser they use a new cookie for the same session, so that session is kept. A password reset from "Lost your password?" ends every session.
+
 ## The login screen message
 
-When WordPress refuses an old login cookie, the history is searched for that cookie's own session. Only a browser that held the session can match it. It then gets a 5 minute cookie, and the login screen shows "You were signed out because ..., at 14:02" once and clears it. Your own sign out shows nothing.
+When WordPress refuses an old login cookie (expired, made with an old password, or for a session that was ended), the history is searched for that cookie's own session. Only a browser that held the session can match it. It then gets a 5 minute cookie, and the login screen shows "You were signed out because ..., at 14:02" once and clears it. Your own sign out shows nothing.
 
 ## Sign everyone out
 
-On Users > Sessions, under the list. It shows how many sessions will end, then asks for the words `SIGN OUT` (`axle_sessions_incident_confirm_word`). Choices: keep yourself signed in, leave out roles (single sites), and **Also require new passwords**, which makes every password stop working, including for people not signed in. Nobody is emailed. Your own password is never changed. It runs in slices of a few seconds, with a progress page that carries on by itself, so a large site never hits a time limit. Each person it signs out needs `edit_user` for them. It is logged (last 20 runs), and `axle_sessions_incident_started` and `_finished` fire.
+On Users > Sessions, under the list. It shows how many sessions will end, then asks for the words `SIGN OUT` (`axle_sessions_incident_confirm_word`). Choices: keep yourself signed in, leave out roles (single sites), and **Also require new passwords**, which makes every password stop working, including for people not signed in. Nobody is emailed. Your own password is never changed. When you do not keep yourself signed in, your own sessions end last, after everyone else. It runs in slices of a few seconds, with a progress page that carries on by itself, so a large site never hits a time limit. Each person it signs out needs `edit_user` for them. It is logged (last 20 runs), and `axle_sessions_incident_started` and `_finished` fire.
 
 **Application passwords.** Signing a session out, or changing a password, does nothing to an application password, so someone who made one in a hijacked session keeps REST and XML-RPC access. "Sign everyone out" therefore also revokes every application password of the people it visits (untick **Also revoke application passwords**, pass `--keep-app-passwords` or `revoke_app_passwords: false` to keep them). The form shows how many will go first. The person running the job keeps their own, since they may be how the job is run. "This wasn't me" revokes all of the reported account's application passwords. Each one is deleted through core's `WP_Application_Passwords::delete_application_password()`, so core's `wp_delete_application_password` action fires for each too.
 
@@ -126,7 +131,7 @@ Elevate and Agent Governance close their own doors from these:
 
 | Action | Arguments | When |
 | --- | --- | --- |
-| `axle_sessions_not_me_reported` | `( WP_User $user, array $report )` | Someone pressed "This wasn't me". `$report` has `user`, `time`, `device`, `ip`, `scope`, `ended`, `reset` and `app_passwords` (name, created, last_used of each revoked key) |
+| `axle_sessions_not_me_reported` | `( WP_User $user, array $report )` | Someone pressed "This wasn't me". `$report` has `user`, `time`, `device`, `ip`, `scope`, `ended` (including sessions the new password ended), `reset`, `email_changed` and `app_passwords` (name, created, last_used of each revoked key) |
 | `axle_sessions_app_passwords_revoked` | `( int $user_id, array $revoked, string $context )` | Application passwords were revoked. Each of `$revoked` has `uuid`, `name`, `created`, `last_used`, never the secret. `$context` is `not_me` or `incident` |
 | `axle_sessions_user_signed_out_everywhere` | `( int $user_id, int $count, string $context )` | Every session of one user ended. `$context` includes `not_me` and `incident` |
 | `axle_sessions_incident_started` | `( array $job )` | "Sign everyone out" started. `$job` has `by`, `via`, `keep`, `exclude_roles`, `passwords`, `app_passwords` |
@@ -142,7 +147,9 @@ Elevate and Agent Governance close their own doors from these:
 | `axle_sessions_app_password_preview_limit` | `( int $limit )` | Accounts the incident preview counts keys for. Default 500, 50 to 5000 |
 | `axle_sessions_device_swap_enabled` | `( bool $enabled, WP_User $user )` | Whether a refused login offers the device list. Default: the setting, and the rule that it is for Two Factor accounts and accounts that cannot manage options or promote users |
 | `axle_sessions_device_swap_lifetime` | `( int $seconds )` | How long the device list stays open. Default 600, 60 to 1800 |
-| `axle_sessions_device_swap_attempts` | `( int $attempts )` | Wrong tokens one address may try in 15 minutes. Default 10, at least 3 |
+| `axle_sessions_device_swap_attempts` | `( int $attempts )` | Wrong tokens one address may try in 15 minutes. Default 10, at least 3. A 429 keeps the person's own step, so they can finish after the wait |
+| `axle_sessions_rate_limit_ip` | `( string $ip, string $feature )` | The address wrong tries on the "Was this you?" page (`not_me`) and the device list (`device_swap`) are counted by. Default `REMOTE_ADDR`. Behind a proxy or CDN, return the visitor's address from a header your proxy sets, only when the request came through it |
+| `axle_sessions_rate_limit_window` | `( int $seconds )` | How long wrong tries are counted. Default 900, 60 to 86400 |
 | `axle_sessions_uses_two_factor` | `( bool $uses, WP_User $user )` | True for an account with a second step from a plugin other than Two Factor. The limit, the new device email and the history then wait for a session made after that step, and `wp_login` is not fired again after the device list. The device list is only offered on Two Factor's `two_factor_user_authenticated`, so with another plugin a login over the limit in refuse mode is refused instead |
 
 ## WP-CLI for these features
@@ -157,6 +164,7 @@ Elevate and Agent Governance close their own doors from these:
 | --- | --- | --- |
 | `axle_sessions_capability` | filter | `( string $capability )`. Who may see everyone's sessions and sign other people out. Default `edit_users`; `list_users` is needed as well, and `edit_user` for the person being signed out |
 | `axle_sessions_settings_capability` | filter | `( string $capability )`. Who may change the policies. Default `manage_options`, or `manage_network_options` on multisite |
+| `axle_sessions_policy_roles` | filter | `( string[] $roles, WP_User $user )`. The roles whose policies apply. Default the user's roles; on multisite `administrator` for super admins, and the roles on the primary site for a user with no role on the current one |
 | `axle_sessions_max_sessions` | filter | `( int $max, WP_User $user )`. Sessions a user may have at once. 0 means no limit |
 | `axle_sessions_limit_mode` | filter | `( string $mode, WP_User $user )`. `evict_oldest` or `block`. Anything else falls back to `evict_oldest` |
 | `axle_sessions_idle_timeout` | filter | `( int $minutes, WP_User $user )`. 0 turns the idle timeout off |
@@ -182,7 +190,7 @@ Elevate and Agent Governance close their own doors from these:
 | `axle_sessions_max_users_scanned` | filter | `( int $max )`. Signed-in users one listing reads at most. Default 10000 |
 | `axle_sessions_prune_batch` | filter | `( int $size )`. Users one run of the hourly clean-up looks at. Default 500 |
 | `axle_sessions_session_started` | action | `( WP_User $user, array $session )`. A user signed in and their new session was saved, after the limit was applied. For an account with a second step, only after that step |
-| `axle_sessions_session_revoked` | action | `( int $user_id, array $session, string $context )`. One session was signed out. `$context` is `profile`, `admin`, `bulk`, `cli` or `shared` (keep only the newest session) |
+| `axle_sessions_session_revoked` | action | `( int $user_id, array $session, string $context )`. One session was signed out. `$context` is `profile`, `admin`, `bulk`, `cli`, `shared` (keep only the newest session), `swap`, `not_me` or `password` (the password changed, so its cookie stopped working) |
 | `axle_sessions_session_active` | action | `( int $user_id, array $session )`. "Last active" was saved for a session, at most once per interval |
 | `axle_sessions_shared_login_detected` | action | `( WP_User $user, array $sessions, array $evidence )`. An account looks shared, and the reasons involve a session not seen before. Each of `$sessions` has `handle`, `device`, `device_type`, `ip`, `country`, `login` and `last_seen`. Each of `$evidence` has `type` (`networks`, `countries`, `same_type` or `devices`), `count`, `limit`, `handles` and `time` |
 | `axle_sessions_user_signed_out_everywhere` | action | `( int $user_id, int $count, string $context )`. Every session of a user was ended. `$context` also can be `privacy` |
@@ -199,7 +207,7 @@ Elevate and Agent Governance close their own doors from these:
 | `axle_sessions_not_me_attempts` | filter | `( int $attempts )`. Wrong keys one address may try in 15 minutes. Default 10, at least 3 |
 | `axle_sessions_not_me_recipients` | filter | `( string[] $emails, WP_User $user, array $report )`. Who is told. Default the site administration address |
 | `axle_sessions_not_me_alert_email` | filter | `( array\|false $email, WP_User $user, array $report )`. The email to the administrators |
-| `axle_sessions_not_me_reset_email` | filter | `( array\|false $email, WP_User $user )`. The email with the reset link |
+| `axle_sessions_not_me_reset_email` | filter | `( array\|false $email, WP_User $user )`. The email with the reset link. Never sent when the address on the account changed after the new device email |
 | `axle_sessions_not_me_log_limit` | filter | `( int $max )`. Reports kept. Default 50 |
 | `axle_sessions_history_days` | filter | `( int $days )`. Days history is kept. 0 keeps none |
 | `axle_sessions_history_limit` | filter | `( int $limit )`. Entries kept per user. Default 100, 10 to 500 |
@@ -260,7 +268,7 @@ add_action( 'axle_sessions_session_revoked', function ( $user_id, $session, $con
 ## WP-CLI
 
 ```sh
-wp axle-sessions list [--user=<user>] [--fields=<fields>] [--format=table|csv|json|yaml|ids|count]
+wp axle-sessions list [--for=<user>] [--fields=<fields>] [--format=table|csv|json|yaml|ids|count]
 wp axle-sessions revoke <handle>...
 wp axle-sessions sign-out <user>                 # ID, login or email
 wp axle-sessions prune                           # expired and idle sessions, every user
@@ -273,7 +281,7 @@ wp axle-sessions sign-out-everyone [--keep-user=<user>] [--exclude-roles=<roles>
 wp axle-sessions settings [--not-me=on|off] [--not-me-scope=all|session] [--history-days=<n>] [--limit-mode=evict_oldest|block] [--new-device-email=on|off] [--device-days=<n>] [--mask-ip=on|off] [--format=json]
 ```
 
-`--user` on `list` is WP-CLI's global flag, so the command also runs as that user. Extra fields for `--fields`: `user_id`, `device_type` and `ua`.
+`--for` on `list` takes a user ID, login or email address. WP-CLI's own `--user` only sets who runs the command. Extra fields for `--fields`: `user_id`, `device_type` and `ua`.
 
 ## Data
 
@@ -312,11 +320,11 @@ Sessions hold an IP address and a browser string, which are personal data. So:
 Users and their sessions are shared by the whole network. So on multisite:
 
 - the all-sessions screen is **Network Admin > Users > Sessions**, and the settings are **Network Admin > Settings > User Sessions**, stored as network options
-- a policy applies through the roles the user has on the site they are using. Users with no role there have no limits on that site
+- a policy applies through the roles the user has on the site they are using. Super admins get the Administrator policy on every site, and a user with no role on a site gets the policy of their roles on their primary site
 - a site admin cannot sign out a super admin: signing someone out also needs `edit_user` for them
 
 ## Limits
 
 - Sessions must live in user meta, the WordPress default. A plugin that moves them elsewhere through the `session_token_manager` filter (Redis, a custom table) leaves nothing to read. The screens say so, and Site Health flags it.
 - Users > Sessions reads every signed-in user's sessions, 500 users at a time, then sorts and pages them. On a site with more than 10,000 signed-in users it stops there and says so; filter by role or search to narrow it down.
-- The IP address is the one PHP sees (`REMOTE_ADDR`), as core records it. Behind a proxy or CDN that does not pass the visitor's address through, it is the proxy's.
+- The IP address is the one PHP sees (`REMOTE_ADDR`), as core records it. Behind a proxy or CDN that does not pass the visitor's address through, it is the proxy's. The rate limits can use the visitor's address through `axle_sessions_rate_limit_ip`.

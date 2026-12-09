@@ -82,8 +82,6 @@ final class History implements Service {
 		// Core destroys the session before it fires wp_logout, so the token is read first.
 		add_action( 'clear_auth_cookie', array( $this, 'remember_logout' ) );
 		add_action( 'wp_logout', array( $this, 'on_logout' ) );
-		add_action( 'after_password_reset', array( $this, 'on_password_reset' ) );
-		add_action( 'profile_update', array( $this, 'on_profile_update' ), 10, 2 );
 	}
 
 	/**
@@ -231,30 +229,6 @@ final class History implements Service {
 	}
 
 	/**
-	 * A password reset signs everyone out.
-	 *
-	 * @param mixed $user The user, a WP_User.
-	 */
-	public function on_password_reset( $user ): void {
-		if ( $user instanceof \WP_User ) {
-			$this->end_all( $user->ID, 'password', 0 );
-		}
-	}
-
-	/**
-	 * A changed password signs every session out.
-	 *
-	 * @param int   $user_id  User ID.
-	 * @param mixed $old_user User before the update, a WP_User.
-	 */
-	public function on_profile_update( $user_id, $old_user = null ): void {
-		$user = get_userdata( (int) $user_id );
-		if ( $user && $old_user instanceof \WP_User && $user->user_pass !== $old_user->user_pass ) {
-			$this->end_all( (int) $user_id, 'password', 0 );
-		}
-	}
-
-	/**
 	 * Marks a session as ended.
 	 *
 	 * @param int    $user_id User ID.
@@ -344,20 +318,14 @@ final class History implements Service {
 	 * device". Anyone else doing it, or WP-CLI, is an administrator.
 	 *
 	 * @param int    $user_id User the session belonged to.
-	 * @param string $context profile, admin, bulk, cli, shared, not_me, swap, incident or privacy.
+	 * @param string $context profile, admin, bulk, cli, shared, not_me, swap, incident, password or privacy.
 	 * @return array{reason: string, by: int}
 	 */
 	public static function reason_for( int $user_id, string $context ): array {
 		$current = get_current_user_id();
-		if ( 'shared' === $context ) {
+		if ( in_array( $context, array( 'shared', 'not_me', 'password' ), true ) ) {
 			return array(
-				'reason' => 'shared',
-				'by'     => 0,
-			);
-		}
-		if ( 'not_me' === $context ) {
-			return array(
-				'reason' => 'not_me',
+				'reason' => $context,
 				'by'     => 0,
 			);
 		}

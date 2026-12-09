@@ -594,11 +594,24 @@ final class DeviceSwap implements Service {
 	 * @param int $status HTTP status.
 	 */
 	private function expired( int $status ): void {
+		if ( 429 === $status ) {
+			// Slowed down is not used up: the person's own step is kept, so they can finish once the wait is over.
+			AxleUi::guest_page(
+				array(
+					'title'  => __( 'Too many tries', 'axle-sessions' ),
+					'error'  => esc_html__( 'Too many attempts from this network. Wait a few minutes, then reload this page or sign in again.', 'axle-sessions' ),
+					'status' => 429,
+					'links'  => array( array( wp_login_url(), __( 'Back to the sign-in page', 'axle-sessions' ) ) ),
+				)
+			);
+			exit;
+		}
+
 		$this->set_cookie( '', time() - YEAR_IN_SECONDS );
 		AxleUi::guest_page(
 			array(
 				'title'  => __( 'This step has expired', 'axle-sessions' ),
-				'error'  => esc_html( 429 === $status ? __( 'Too many attempts from this network. Wait a few minutes and sign in again.', 'axle-sessions' ) : __( 'This step has expired or was already used. Nothing was signed out.', 'axle-sessions' ) ),
+				'error'  => esc_html__( 'This step has expired or was already used. Nothing was signed out.', 'axle-sessions' ),
 				'body'   => '<p>' . esc_html__( 'Sign in again to see your devices.', 'axle-sessions' ) . '</p>',
 				'status' => $status,
 				'links'  => array( array( wp_login_url(), __( 'Back to the sign-in page', 'axle-sessions' ) ) ),
@@ -649,25 +662,14 @@ final class DeviceSwap implements Service {
 		 */
 		$max = max( 3, (int) apply_filters( 'axle_sessions_device_swap_attempts', 10 ) );
 
-		return (int) get_transient( $this->limit_key() ) >= $max;
+		return RateLimit::is_limited( 'device_swap', $max );
 	}
 
 	/**
 	 * Counts one miss.
 	 */
 	private function count_failure(): void {
-		set_transient( $this->limit_key(), (int) get_transient( $this->limit_key() ) + 1, 15 * MINUTE_IN_SECONDS );
-	}
-
-	/**
-	 * Transient name for the caller's address. The address is hashed with a salt and never stored.
-	 *
-	 * @return string
-	 */
-	private function limit_key(): string {
-		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : ''; // phpcs:ignore WordPressVIPMinimum.Variables.ServerVariables.UserControlledHeaders, WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__REMOTE_ADDR__
-
-		return 'axle_sessions_sw_' . substr( hash_hmac( 'sha256', $ip, wp_salt( 'auth' ) ), 0, 32 );
+		RateLimit::count_failure( 'device_swap' );
 	}
 
 	/**

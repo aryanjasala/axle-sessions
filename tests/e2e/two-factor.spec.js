@@ -21,7 +21,7 @@ add_filter( 'pre_wp_mail', function ( $short, $atts ) {
 `;
 
 const userId = () => Number( wp( 'user', 'get', LOGIN, '--field=ID' ) );
-const sessions = () => JSON.parse( wp( 'axle-sessions', 'list', `--user=${ LOGIN }`, '--fields=handle,ua', '--format=json' ) );
+const sessions = () => JSON.parse( wp( 'axle-sessions', 'list', `--for=${ LOGIN }`, '--fields=handle,ua', '--format=json' ) );
 const history = () => JSON.parse( wp( 'axle-sessions', 'history', LOGIN, '--fields=device,state,reason', '--format=json' ) );
 const mail = () => JSON.parse( wpEval( `echo wp_json_encode( get_option( 'axle_sessions_e2e_2fa_mail', array() ) );` ) );
 const swapToken = () => wpEval( `echo (int) is_array( get_user_meta( ${ userId() }, 'axle_sessions_swap', true ) );` );

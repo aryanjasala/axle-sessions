@@ -19,7 +19,9 @@ defined( 'ABSPATH' ) || exit;
  *
  * The person who starts it is always left out of the password step, so they
  * cannot lock themselves out of the screen they are using. They stay signed in
- * too when they ask to keep their own session.
+ * too when they ask to keep their own session. When they do not, their own
+ * sessions end last, once every other user was visited, so the slices that
+ * carry the job on from the screen still run as them.
  */
 final class Incident {
 
@@ -106,6 +108,7 @@ final class Incident {
 			'passwords_set' => 0,
 			'skipped'       => 0,
 			'excluded'      => 0,
+			'own_last'      => false,
 			'started'       => time(),
 			'done'          => false,
 		);
@@ -165,6 +168,7 @@ final class Incident {
 		}
 
 		if ( ! empty( $job['done'] ) ) {
+			$job = $this->sign_out_runner( $job );
 			$this->finish( $job );
 		}
 
@@ -219,7 +223,10 @@ final class Incident {
 		}
 
 		$ended = 0;
-		if ( $user_id !== (int) $job['keep'] ) {
+		if ( $user_id === (int) $job['by'] && $user_id !== (int) $job['keep'] ) {
+			// Signing the person running the job out now would stop it at the next slice. They go last.
+			$job['own_last'] = true;
+		} elseif ( $user_id !== (int) $job['keep'] ) {
 			$ended = $this->sessions->count( $user_id ) > 0 ? $this->sessions->sign_out_everywhere( $user_id, 'incident' ) : 0;
 		}
 		if ( $ended > 0 ) {
@@ -239,6 +246,28 @@ final class Incident {
 				++$job['app_users'];
 				$job['app_revoked'] += count( $revoked );
 			}
+		}
+
+		return $job;
+	}
+
+	/**
+	 * Signs out the person running the job, once everyone else was visited.
+	 *
+	 * @param array $job The job, with every user visited.
+	 * @return array The job.
+	 */
+	private function sign_out_runner( array $job ): array {
+		if ( empty( $job['own_last'] ) ) {
+			return $job;
+		}
+
+		$job['own_last'] = false;
+		$by              = (int) $job['by'];
+		$ended           = $this->sessions->count( $by ) > 0 ? $this->sessions->sign_out_everywhere( $by, 'incident' ) : 0;
+		if ( $ended > 0 ) {
+			++$job['users'];
+			$job['sessions'] += $ended;
 		}
 
 		return $job;

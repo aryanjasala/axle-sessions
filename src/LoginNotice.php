@@ -61,6 +61,8 @@ final class LoginNotice implements Service {
 	public function register(): void {
 		add_action( 'auth_cookie_bad_session_token', array( $this, 'on_refused_cookie' ) );
 		add_action( 'auth_cookie_expired', array( $this, 'on_refused_cookie' ) );
+		// After a password change core refuses the cookie here, before it looks at the session.
+		add_action( 'auth_cookie_bad_hash', array( $this, 'on_refused_cookie' ) );
 		add_filter( 'wp_login_errors', array( $this, 'add_message' ) );
 	}
 
