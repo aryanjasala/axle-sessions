@@ -35,6 +35,11 @@ const id = ( login ) => Number( wp( 'user', 'get', login, '--field=ID' ) );
 const sessions = ( login ) => JSON.parse( wp( 'axle-sessions', 'list', `--user=${ login }`, '--fields=handle,device,ip,ua,signed_in,last_active,expires', '--format=json' ) );
 const raw = ( login ) => JSON.parse( wpEval( `echo wp_json_encode( get_user_meta( ${ id( login ) }, 'session_tokens', true ) ?: new stdClass() );` ) );
 const mail = () => JSON.parse( wpEval( `echo wp_json_encode( get_option( 'axle_sessions_e2e_mail', array() ) );` ) );
+// The This wasn't me link from the first new device email. Since WordPress 7.2, core also emails the
+// user when an application password is created, so that email can come first.
+const notMeLink = () => mail().map( ( sent ) => sent.message.match( /http\S*axle_sessions_not_me\S*/ ) ).find( Boolean )[ 0 ];
+// A field of a form on the page, whatever order WordPress prints its attributes in (7.2 sorts them).
+const field = ( page, name ) => page.locator( `input[name="${ name }"]` ).first().getAttribute( 'value' );
 const shared = () => JSON.parse( wp( 'axle-sessions', 'shared', '--fields=user,action,sessions,evidence,signed_out', '--format=json' ) );
 const flag = ( login ) => JSON.parse( wpEval( `echo wp_json_encode( get_user_meta( ${ id( login ) }, 'axle_sessions_shared', true ) ?: null );` ) );
 
@@ -666,7 +671,7 @@ test.describe( 'Axle Sessions', () => {
 		wp( 'axle-sessions', 'settings', '--new-device-email=on', '--not-me-scope=session' );
 		await open( browser, 'alice', CHROME );
 		await open( browser, 'alice', IPHONE, '198.51.100.20' );
-		const link = mail()[ 0 ].message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ];
+		const link = notMeLink();
 		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		contexts.push( visitor );
 		const tab = await visitor.newPage();
@@ -896,7 +901,7 @@ test.describe( 'Axle Sessions', () => {
 
 			await open( browser, 'alice', CHROME );
 			await open( browser, 'alice', IPHONE, '198.51.100.20' );
-			const link = mail()[ 0 ].message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ];
+			const link = notMeLink();
 			const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 			contexts.push( visitor );
 			const tab = await visitor.newPage();
@@ -935,7 +940,7 @@ test.describe( 'Axle Sessions', () => {
 		try {
 			await open( browser, 'alice', CHROME );
 			await open( browser, 'alice', IPHONE, '198.51.100.20' );
-			const link = mail()[ 0 ].message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ];
+			const link = notMeLink();
 			const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 			contexts.push( visitor );
 			const tab = await visitor.newPage();
@@ -1075,9 +1080,8 @@ test.describe( 'Axle Sessions', () => {
 		const second = await open( browser, 'alice', FIREFOX );
 		await expect( second.page ).toHaveURL( /action=axle_sessions_devices/ );
 		const cookie = ( await second.context.cookies() ).find( ( c ) => c.name.startsWith( 'axle_sessions_swap_' ) );
-		const html = await second.page.content();
-		const handle = html.match( /name="axle_sessions_handle" value="([^"]+)"/ )[ 1 ];
-		const formToken = html.match( /name="axle_sessions_form" value="([^"]+)"/ )[ 1 ];
+		const handle = await field( second.page, 'axle_sessions_handle' );
+		const formToken = await field( second.page, 'axle_sessions_form' );
 		const post = ( context, data ) => context.request.post( '/wp-login.php?action=axle_sessions_devices', { form: data, maxRedirects: 0 } );
 
 		// Another browser with the same cookie value but another user agent gets nothing.
@@ -1111,9 +1115,8 @@ test.describe( 'Axle Sessions', () => {
 		// A fresh sign in, then used once: replaying the same request does nothing.
 		const third = await open( browser, 'alice', FIREFOX );
 		const cookie3 = ( await third.context.cookies() ).find( ( c ) => c.name.startsWith( 'axle_sessions_swap_' ) );
-		const html3 = await third.page.content();
-		const handle3 = html3.match( /name="axle_sessions_handle" value="([^"]+)"/ )[ 1 ];
-		const form3 = html3.match( /name="axle_sessions_form" value="([^"]+)"/ )[ 1 ];
+		const handle3 = await field( third.page, 'axle_sessions_handle' );
+		const form3 = await field( third.page, 'axle_sessions_form' );
 		await third.page.getByRole( 'button', { name: 'Sign out this device and sign in here' } ).click();
 		await expect( third.page ).toHaveURL( /wp-admin/ );
 		const replayContext = await browser.newContext( { storageState: { cookies: [], origins: [] }, userAgent: FIREFOX } );
@@ -1134,9 +1137,8 @@ test.describe( 'Axle Sessions', () => {
 		const aliceHandle = sessions( 'alice' )[ 0 ].handle;
 
 		const second = await open( browser, 'alice', FIREFOX );
-		const html = await second.page.content();
-		const formToken = html.match( /name="axle_sessions_form" value="([^"]+)"/ )[ 1 ];
-		const nonce = html.match( /name="axle_sessions_nonce" value="([^"]+)"/ )[ 1 ];
+		const formToken = await field( second.page, 'axle_sessions_form' );
+		const nonce = await field( second.page, 'axle_sessions_nonce' );
 		const post = ( data ) => second.context.request.post( '/wp-login.php?action=axle_sessions_devices', { form: data, maxRedirects: 0 } );
 
 		// Without the WordPress nonce, even a right token and a right handle change nothing, and the step stays open.
@@ -1219,7 +1221,7 @@ test.describe( 'Axle Sessions', () => {
 		wp( 'axle-sessions', 'settings', '--new-device-email=on' );
 		await open( browser, 'alice', CHROME );
 		await open( browser, 'alice', IPHONE, '198.51.100.20' );
-		const link = mail()[ 0 ].message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ];
+		const link = notMeLink();
 		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		contexts.push( visitor );
 		const tab = await visitor.newPage();
