@@ -29,6 +29,19 @@
 		display: block;
 	}
 
+	/* As core does for its own items, the menu hangs from the bar, not from the icon:
+	   from its end edge on tablets, full width on phones. Never past the screen edge. */
+	#wpadminbar li.axle-ab-mobile,
+	#wpadminbar li#wp-admin-bar-axle-more {
+		position: static;
+	}
+
+	#wpadminbar li.axle-ab-mobile > .ab-sub-wrapper,
+	#wpadminbar li#wp-admin-bar-axle-more > .ab-sub-wrapper {
+		inset-inline-end: 0;
+		max-width: 100%;
+	}
+
 	#wpadminbar li.axle-ab-mobile > .ab-item,
 	#wpadminbar li.axle-ab-more > .ab-item {
 		width: 52px;
