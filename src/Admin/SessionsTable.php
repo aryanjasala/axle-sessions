@@ -136,7 +136,7 @@ final class SessionsTable extends \WP_List_Table {
 	}
 
 	/**
-	 * Columns.
+	 * The columns of the sessions list.
 	 *
 	 * @return array<string, string>
 	 */
@@ -153,7 +153,7 @@ final class SessionsTable extends \WP_List_Table {
 	}
 
 	/**
-	 * Sortable columns.
+	 * User, Signed in, Last active and Expires sort the list.
 	 *
 	 * @return array<string, array>
 	 */
@@ -214,7 +214,7 @@ final class SessionsTable extends \WP_List_Table {
 	}
 
 	/**
-	 * Bulk actions.
+	 * Sign out and Sign out everywhere, for the checked sessions.
 	 *
 	 * @return array<string, string>
 	 */
@@ -352,7 +352,7 @@ final class SessionsTable extends \WP_List_Table {
 	}
 
 	/**
-	 * Device column.
+	 * The Device column: browser and system, marked when the account looks shared.
 	 *
 	 * @param array $item Row.
 	 * @return string

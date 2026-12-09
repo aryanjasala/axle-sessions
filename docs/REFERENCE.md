@@ -106,7 +106,7 @@ WordPress 7.2 emails the owner of an account when an application password is add
 
 Kept in the `axle_sessions_history` user meta, newest first: handle, device, IP address (shortened when that setting is on), start, last active, end, how it ended and who did it. It is written only when a session starts or ends, never on ordinary requests, trimmed on every write to the retention time (**Keep sign-in history for**, default 90 days, 0 keeps none) and to 100 entries (`axle_sessions_history_limit`), and cleaned hourly for users who never return. A session that ran out on its own is shown as expired once its time has passed. Sessions that started before the plugin was updated appear while active, and get an entry when they end.
 
-## When a password changes
+## Password changes
 
 WordPress does not delete sessions when a password changes. Their cookies stop working, but the sessions stay stored until they expire. Axle Sessions removes them at once, so they no longer show as signed in or count towards the session limit, and the history records them as "Password changed". When people change their own password on their profile, core gives the browser they use a new cookie for the same session, so that session is kept. A password reset from "Lost your password?" ends every session.
 

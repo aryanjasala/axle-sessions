@@ -16,7 +16,8 @@ use const AryanX\Axle\Sessions\VERSION;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Loads axle-ui.css and prints the family footer.
+ * Shared assets, admin-bar items, guest pages, walls and screen parts for
+ * every Axle plugin.
  */
 final class AxleUi {
 
@@ -136,7 +137,7 @@ final class AxleUi {
 			)
 		);
 
-		// Copies a node's children under $parent, keeping deeper levels nested.
+		// Copies the children of node $from under $to, keeping deeper levels nested.
 		$copy = static function ( string $from, string $to, string $extra_class ) use ( &$copy, $children, $wp_admin_bar ): void {
 			foreach ( $children[ $from ] ?? array() as $child ) {
 				$meta          = (array) $child->meta;
