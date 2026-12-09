@@ -217,7 +217,7 @@
       "url": "/wp-admin/users.php?page=user-sessions&user_id={maria}",
       "steps": [
         {
-          "evaluate": "document.querySelector( '.row-actions .delete a' ).click()"
+          "evaluate": "document.querySelector( '.row-actions .sign_out_everywhere a' ).click()"
         },
         {
           "waitFor": ".axle-sessions-confirm"

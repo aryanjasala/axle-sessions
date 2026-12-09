@@ -211,7 +211,7 @@ final class ProfileSessions implements Service {
 						<th scope="col"><?php esc_html_e( 'Signed in', 'axle-sessions' ); ?></th>
 						<th scope="col"><?php esc_html_e( 'Last active', 'axle-sessions' ); ?></th>
 						<th scope="col"><?php esc_html_e( 'Expires', 'axle-sessions' ); ?></th>
-						<th scope="col"><span class="screen-reader-text"><?php esc_html_e( 'Actions', 'axle-sessions' ); ?></span></th>
+						<th scope="col" class="axle-sessions-actions"><?php esc_html_e( 'Sign out', 'axle-sessions' ); ?></th>
 					</tr>
 				</thead>
 				<tbody>
@@ -244,7 +244,7 @@ final class ProfileSessions implements Service {
 			</p>
 			<?php if ( ! $own && $confirm ) : ?>
 				<div class="axle-confirm axle-confirm--danger axle-sessions-confirm axle-sessions-confirm-inline" role="group" aria-labelledby="axle-sessions-confirm-title">
-					<p class="axle-card__title" id="axle-sessions-confirm-title">
+					<p class="axle-card__title axle-confirm__title" id="axle-sessions-confirm-title">
 						<?php
 						/* translators: %s: user login. */
 						echo esc_html( sprintf( __( 'Sign out %s everywhere?', 'axle-sessions' ), $user->user_login ) );

@@ -37,10 +37,16 @@ final class AxleUi {
 	}
 
 	/**
+	 * The admin-bar node that holds every Axle item on phones, see fold_admin_bar().
+	 */
+	public const FOLD_NODE = 'axle-more';
+
+	/**
 	 * Keeps a top-level admin-bar node visible on phones. Core hides every
 	 * top-level node it does not know below 782 px; this shows the node as a
 	 * Dashicon there (its text stays for screen readers), the way core shows
-	 * its own. Call it right after $wp_admin_bar->add_node().
+	 * its own. Call it right after $wp_admin_bar->add_node(), on admin_bar_menu
+	 * at priority 5 or later: core's menu toggle (priority 0) always comes first.
 	 *
 	 * @param string $node_id  The node's ID.
 	 * @param string $dashicon A Dashicons class, such as "dashicons-lock".
@@ -76,6 +82,105 @@ final class AxleUi {
 
 		// The bar renders after the head, so this prints with the late styles in the footer.
 		wp_enqueue_style( 'axle-admin-bar', plugins_url( 'assets/axle-admin-bar.css', PLUGIN_FILE ), array( 'admin-bar' ), VERSION );
+
+		// With two or more Axle items, phones get one item holding them all.
+		add_action( 'wp_before_admin_bar_render', array( self::class, 'fold_admin_bar' ) );
+	}
+
+	/**
+	 * Folds two or more Axle admin-bar items into one for phones, so the bar
+	 * keeps room for core's own items whatever the number of Axle plugins. The
+	 * fold's menu holds each item, followed by its own links. axle-admin-bar.css
+	 * shows the fold, and hides the items it holds, at 600 px and below only;
+	 * wider screens are unchanged.
+	 *
+	 * Every Axle plugin hooks this; the first one to run does the work for all,
+	 * including items from plugins with an older copy of this class.
+	 */
+	public static function fold_admin_bar(): void {
+		global $wp_admin_bar;
+
+		if ( ! $wp_admin_bar instanceof \WP_Admin_Bar || null !== $wp_admin_bar->get_node( self::FOLD_NODE ) ) {
+			return;
+		}
+
+		$items    = array();
+		$children = array();
+
+		foreach ( (array) $wp_admin_bar->get_nodes() as $node ) {
+			$parent = (string) $node->parent;
+
+			if ( '' !== $parent && 'root-default' !== $parent ) {
+				$children[ $parent ][] = $node;
+			} elseif ( in_array( 'axle-ab-mobile', explode( ' ', (string) ( ( (array) $node->meta )['class'] ?? '' ) ), true ) ) {
+				$items[] = $node;
+			}
+		}
+
+		if ( count( $items ) < 2 ) {
+			return;
+		}
+
+		$labels = array();
+		foreach ( $items as $item ) {
+			$labels[] = trim( wp_strip_all_tags( (string) $item->title ) );
+		}
+
+		$icon = 1 === preg_match( '/dashicons-[a-z0-9-]+/', (string) $items[0]->title, $match ) ? $match[0] : 'dashicons-ellipsis';
+
+		$wp_admin_bar->add_node(
+			array(
+				'id'    => self::FOLD_NODE,
+				'title' => '<span class="ab-icon dashicons ' . esc_attr( $icon ) . '" aria-hidden="true"></span><span class="ab-label">' . esc_html( wp_sprintf_l( '%l', $labels ) ) . '</span>',
+				'meta'  => array( 'class' => 'axle-ab-more' ),
+			)
+		);
+
+		// Copies a node's children under $parent, keeping deeper levels nested.
+		$copy = static function ( string $from, string $to, string $extra_class ) use ( &$copy, $children, $wp_admin_bar ): void {
+			foreach ( $children[ $from ] ?? array() as $child ) {
+				$meta          = (array) $child->meta;
+				$meta['class'] = trim( ( $meta['class'] ?? '' ) . ' ' . $extra_class );
+				$id            = self::FOLD_NODE . '-' . $child->id;
+
+				$wp_admin_bar->add_node(
+					array(
+						'parent' => $to,
+						'id'     => $id,
+						'title'  => $child->title,
+						'href'   => $child->href,
+						'group'  => $child->group,
+						'meta'   => $meta,
+					)
+				);
+				$copy( (string) $child->id, $id, '' );
+			}
+		};
+
+		foreach ( $items as $i => $item ) {
+			$meta = (array) $item->meta;
+			unset( $meta['class'], $meta['html'] );
+			$meta['class'] = 'axle-ab-more-item';
+
+			$wp_admin_bar->add_node(
+				array(
+					'parent' => self::FOLD_NODE,
+					'id'     => self::FOLD_NODE . '-' . $item->id,
+					'title'  => esc_html( $labels[ $i ] ),
+					'href'   => $item->href,
+					'meta'   => $meta,
+				)
+			);
+			// One level: the item's own links follow it in the same list, indented.
+			$copy( (string) $item->id, self::FOLD_NODE, 'axle-ab-more-child' );
+
+			$wp_admin_bar->add_node(
+				array(
+					'id'   => $item->id,
+					'meta' => array( 'class' => trim( (string) ( ( (array) $item->meta )['class'] ?? '' ) . ' axle-ab-folded' ) ),
+				)
+			);
+		}
 	}
 
 	/**
@@ -113,14 +218,15 @@ final class AxleUi {
 		}
 
 		$site = wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES );
-		$icon = (string) get_site_icon_url( 84 );
+		// The icon address without its query or fragment, so esc_url() has no & to encode inside the CSS.
+		$icon = (string) strtok( (string) get_site_icon_url( 84 ), '?#' );
 		$css  = '' !== $icon
-			? '.login h1 a{background-image:url("' . esc_url_raw( $icon ) . '");background-size:84px;border-radius:8px}'
+			? '.login h1 a{background-image:url("' . esc_url( $icon ) . '");background-size:84px;border-radius:8px}'
 			: '.login h1 a{background:none;width:auto;height:auto;text-indent:0;font-size:20px;line-height:1.3;font-weight:600;color:#3c434a;text-decoration:none}';
 		$css .= '.login .axle-guest-box{margin-top:20px;padding:26px 24px;font-weight:400;overflow:hidden;background:#fff;border:1px solid #c3c4c7;box-shadow:0 1px 3px rgba(0,0,0,.04)}'
 			. '.login .axle-guest-box form{margin:0;padding:0;border:0;box-shadow:none;background:none}'
 			. '.login .axle-guest-box > :first-child{margin-top:0}.login .axle-guest-box > :last-child{margin-bottom:0}'
-			. '.login .axle-guest-box p{margin:0 0 16px}.login .axle-guest-box .button{margin-right:6px}'
+			. '.login .axle-guest-box p{margin:0 0 16px}.login .axle-guest-box .button{margin-inline-end:6px}'
 			. '.login .axle-guest-box .button-primary{float:none}';
 
 		wp_register_style( 'axle-guest', false, array( 'login' ), VERSION );
@@ -153,13 +259,15 @@ final class AxleUi {
 					'checked'          => true,
 					'readonly'         => true,
 					'autofocus'        => true,
+					'disabled'         => true,
 				),
 				'button'   => array(
-					'type'  => true,
-					'name'  => true,
-					'value' => true,
-					'class' => true,
-					'id'    => true,
+					'type'     => true,
+					'name'     => true,
+					'value'    => true,
+					'class'    => true,
+					'id'       => true,
+					'disabled' => true,
 				),
 				'select'   => array(
 					'name'  => true,
@@ -204,18 +312,24 @@ final class AxleUi {
 		<?php if ( array() !== $args['links'] ) : ?>
 <p id="nav">
 			<?php
-			$links = array();
-			foreach ( (array) $args['links'] as $link ) {
-				$links[] = '<a href="' . esc_url( (string) $link[0] ) . '">' . esc_html( (string) $link[1] ) . '</a>';
+			foreach ( array_values( (array) $args['links'] ) as $i => $link ) {
+				if ( $i > 0 ) {
+					echo ' | ';
+				}
+				echo '<a href="' . esc_url( (string) $link[0] ) . '">' . esc_html( (string) $link[1] ) . '</a>';
 			}
-			echo implode( ' | ', $links ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Each link is escaped above.
 			?>
 </p>
 		<?php endif; ?>
 <p id="backtoblog"><a href="<?php echo esc_url( home_url( '/' ) ); ?>">
 		<?php
-		/* translators: %s: Site title. */
-		echo wp_kses_post( sprintf( _x( '&larr; Go to %s', 'site', 'axle-sessions' ), esc_html( $site ) ) );
+		/* translators: %s: Site title. Right-to-left languages use &rarr; for the arrow. */
+		$back = _x( '&larr; Go to %s', 'site', 'axle-sessions' );
+		// Untranslated on a right-to-left site, the arrow would point into the page.
+		if ( is_rtl() ) {
+			$back = str_replace( '&larr;', '&rarr;', $back );
+		}
+		echo wp_kses_post( sprintf( $back, esc_html( $site ) ) );
 		?>
 </a></p>
 </div>
@@ -371,6 +485,49 @@ final class AxleUi {
 				)
 			) . ';',
 			'before'
+		);
+	}
+
+	/**
+	 * Prints core's "Show more details" button for the primary cell of a
+	 * hand-built table marked up like a list table (class "wp-list-table",
+	 * td.column-primary, data-colname on the other cells). At 782 px and below
+	 * the table folds to its primary column, as core's own lists do, and the
+	 * button opens a row. WP_List_Table prints it by itself: never add a second.
+	 */
+	public static function toggle_row(): void {
+		printf(
+			'<button type="button" class="toggle-row"><span class="screen-reader-text">%s</span></button>',
+			esc_html__( 'Show more details', 'axle-sessions' )
+		);
+	}
+
+	/**
+	 * Prints the dismiss control of a card, such as "Get started", in core's
+	 * notice-dismiss look (an X in the top corner of .axle-card--dismissible).
+	 * Pass the address that stores the dismissal, nonce included.
+	 *
+	 * @param string $url   Where the dismissal goes, for example a wp_nonce_url().
+	 * @param string $label Screen-reader text. Empty means "Dismiss this card".
+	 */
+	public static function dismiss_link( string $url, string $label = '' ): void {
+		printf(
+			'<a class="notice-dismiss" href="%1$s"><span class="screen-reader-text">%2$s</span></a>',
+			esc_url( $url ),
+			esc_html( '' !== $label ? $label : __( 'Dismiss this card', 'axle-sessions' ) )
+		);
+	}
+
+	/**
+	 * The same control as dismiss_link(), as the submit button of a form the
+	 * caller prints around it (for dismissals that post).
+	 *
+	 * @param string $label Screen-reader text. Empty means "Dismiss this card".
+	 */
+	public static function dismiss_button( string $label = '' ): void {
+		printf(
+			'<button type="submit" class="notice-dismiss"><span class="screen-reader-text">%s</span></button>',
+			esc_html( '' !== $label ? $label : __( 'Dismiss this card', 'axle-sessions' ) )
 		);
 	}
 

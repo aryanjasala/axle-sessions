@@ -65,6 +65,7 @@
 
 		var heading = document.createElement( 'p' );
 		heading.id = id;
+		heading.className = 'axle-confirm__title';
 		var strong = document.createElement( 'strong' );
 		strong.textContent = title;
 		heading.appendChild( strong );
