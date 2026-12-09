@@ -225,6 +225,10 @@ final class Privacy implements Service {
 							'value' => wp_date( $format, (int) $event['time'] ),
 						),
 						array(
+							'name'  => __( 'What was reported', 'axle-sessions' ),
+							'value' => 'app_password' === NotMe::kind( $event ) ? __( 'A new application password', 'axle-sessions' ) : __( 'A sign-in', 'axle-sessions' ),
+						),
+						array(
 							'name'  => __( 'Device', 'axle-sessions' ),
 							'value' => (string) $event['device'],
 						),

@@ -33,6 +33,7 @@ Axle Sessions shows those sessions and lets you end them.
 * **New device email** (off by default): users get an email when they sign in from a browser and network not seen on their account in the last 30 days.
 * **Shared login detection**: when the sessions of an account look like more than one person, such as two computers on different networks at the same time, the account gets a "Possibly shared" badge with the reasons. Per role you choose whether that also emails the user and the site administrator, or keeps only the newest session. A login is never refused on this guess.
 * **This wasn't me**: the new device email has a link for the owner of the account. Opening it changes nothing. Pressing the button on the page it opens signs the device out, makes the password stop working, emails a reset link and tells the site administrator. The link works once, for 7 days.
+* **This wasn't me for new application passwords**: WordPress 7.2 emails people when an application password is added to their account. Axle Sessions adds a link to that email. Pressing the button on the page it opens revokes that application password, signs out the browser it was added from and tells the site administrator. A key an administrator made for someone is only revoked and reported. On older WordPress versions there is no such email, so nothing changes.
 * **Sign everyone out**, for incidents: keep yourself signed in, leave out roles, optionally make every password stop working. You type a confirmation, and large sites are handled in batches.
 * **Application passwords too**: signing someone out does not stop an application password, so "This wasn't me" and "Sign everyone out" revoke them as well. The incident form shows how many will go first.
 * **Let me in by ending the other device**: with "Refuse the new login", a refused person sees their other devices after the password (and Two Factor) was accepted, ends one, and is signed in without typing the password again.
@@ -85,6 +86,8 @@ No. After they enter the right password (and the Two Factor code, if they use it
 = Does "This wasn't me" stop an API key someone made? =
 
 Yes. It revokes every application password on the account, and so does "Sign everyone out" (except yours, so you can finish the job). A person can make new ones after signing in again.
+
+On WordPress 7.2 and later, the email WordPress sends when an application password is added also gets a "This wasn't me" link. It revokes only that key and signs out the browser it was added from. The password stays the same, so the page suggests choosing a new one if someone else may know it.
 
 = Does it work with social login and two-factor plugins? =
 

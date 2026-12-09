@@ -92,6 +92,16 @@ On by default, and only used when the new device email is on. The email gets a l
 - The confirm page lists the application passwords that will be revoked. Opening it changes nothing.
 - Reports (user, device, IP address as stored, time, sessions signed out, names of the application passwords revoked) show on the profile, on Users > Sessions for 30 days, in Site Health for 7 days, in `wp axle-sessions reports` and nowhere else. Up to 50 are kept.
 
+## This wasn't me for new application passwords
+
+WordPress 7.2 emails the owner of an account when an application password is added to it ("[Site] Application Password Created"). Through core's `wp_application_password_created_email` filter, Axle Sessions adds a link to that email, under core's line about contacting the site administrator. Earlier WordPress versions never send the email or run the filter, so nothing changes there. When core does not send the email (`wp_send_application_password_created_email` returns false, or the key has no name), no link is made.
+
+- The link uses the same token, storage, single use, 7 day lifetime and rate limit as the sign-in link. Its record also has `kind` (`app_password`), the key's `uuid` and name, and where the key was made: `via` is `session` (a signed-in browser of the account), `admin` (another account, such as an administrator on the user's profile), `app_password` (a request signed in with another key of the account) or `other` (no signed-in user, such as WP-CLI).
+- The page it opens names the key, when it was added, when and from which address it was last used, and what pressing the button does. Opening it changes nothing.
+- Pressing **This wasn't me, revoke it** revokes that key (core's delete, so `wp_delete_application_password` and `axle_sessions_app_passwords_revoked` with context `not_me` fire), signs out the browser session it was made in when `via` is `session`, records a report with `kind` `app_password` and emails the administrators with how the key was made. The account's password is not changed, and no reset email is sent. A key made by another account or without a browser session is only revoked and reported: the administrator who made it stays signed in.
+- Links for keys that no longer exist are dropped first when a new link is stored, and each account keeps 5 links (`axle_sessions_not_me_max_links`).
+- Turned off with the "This wasn't me" setting, or per key with `axle_sessions_app_password_not_me_enabled`.
+
 ## Sign-in history
 
 Kept in the `axle_sessions_history` user meta, newest first: handle, device, IP address (shortened when that setting is on), start, last active, end, how it ended and who did it. It is written only when a session starts or ends, never on ordinary requests, trimmed on every write to the retention time (**Keep sign-in history for**, default 90 days, 0 keeps none) and to 100 entries (`axle_sessions_history_limit`), and cleaned hourly for users who never return. A session that ran out on its own is shown as expired once its time has passed. Sessions that started before the plugin was updated appear while active, and get an entry when they end.
@@ -131,7 +141,7 @@ Elevate and Agent Governance close their own doors from these:
 
 | Action | Arguments | When |
 | --- | --- | --- |
-| `axle_sessions_not_me_reported` | `( WP_User $user, array $report )` | Someone pressed "This wasn't me". `$report` has `user`, `time`, `device`, `ip`, `scope`, `ended` (including sessions the new password ended), `reset`, `email_changed` and `app_passwords` (name, created, last_used of each revoked key) |
+| `axle_sessions_not_me_reported` | `( WP_User $user, array $report )` | Someone pressed "This wasn't me". `$report` has `kind` (`sign_in` or `app_password`), `user`, `time`, `device`, `ip`, `scope`, `ended` (including sessions the new password ended), `reset`, `email_changed` and `app_passwords` (name, created, last_used of each revoked key) |
 | `axle_sessions_app_passwords_revoked` | `( int $user_id, array $revoked, string $context )` | Application passwords were revoked. Each of `$revoked` has `uuid`, `name`, `created`, `last_used`, never the secret. `$context` is `not_me` or `incident` |
 | `axle_sessions_user_signed_out_everywhere` | `( int $user_id, int $count, string $context )` | Every session of one user ended. `$context` includes `not_me` and `incident` |
 | `axle_sessions_incident_started` | `( array $job )` | "Sign everyone out" started. `$job` has `by`, `via`, `keep`, `exclude_roles`, `passwords`, `app_passwords` |
@@ -156,7 +166,7 @@ Elevate and Agent Governance close their own doors from these:
 
 - `wp axle-sessions sign-out-everyone [--keep-user=<user>] [--exclude-roles=<roles>] [--require-new-passwords] [--keep-app-passwords] [--yes]`: revokes application passwords unless `--keep-app-passwords`.
 - `wp axle-sessions settings --device-swap=<on|off>`.
-- `wp axle-sessions reports` has an `app_passwords` column.
+- `wp axle-sessions reports` has an `app_passwords` column, and a `kind` column (`sign_in` or `app_password`).
 
 ## Hooks
 
@@ -209,6 +219,8 @@ Elevate and Agent Governance close their own doors from these:
 | `axle_sessions_not_me_alert_email` | filter | `( array\|false $email, WP_User $user, array $report )`. The email to the administrators |
 | `axle_sessions_not_me_reset_email` | filter | `( array\|false $email, WP_User $user )`. The email with the reset link. Never sent when the address on the account changed after the new device email |
 | `axle_sessions_not_me_log_limit` | filter | `( int $max )`. Reports kept. Default 50 |
+| `axle_sessions_not_me_max_links` | filter | `( int $max )`. Links one account keeps; older ones stop working. Default 5, 1 to 50 |
+| `axle_sessions_app_password_not_me_enabled` | filter | `( bool $enabled, WP_User $user, array $new_item )`. Whether core's "Application Password Created" email gets a link. From the setting |
 | `axle_sessions_history_days` | filter | `( int $days )`. Days history is kept. 0 keeps none |
 | `axle_sessions_history_limit` | filter | `( int $limit )`. Entries kept per user. Default 100, 10 to 500 |
 | `axle_sessions_history_rows` | filter | `( int $rows )`. Rows on the profile before "Show all sign-ins". Default 20 |
@@ -292,7 +304,7 @@ wp axle-sessions settings [--not-me=on|off] [--not-me-scope=all|session] [--hist
 | `axle_sessions_shared` user meta | Only for accounts that look shared: the reasons, a copy of the sessions behind them (browser, IP address as stored, country when a filter gives one, times) and what was done. Dropped 7 days after the last sign |
 | `axle_sessions_settings` option (network option on multisite) | Per-role policies, what happens when an account looks shared, over-the-limit mode, new device email, days to remember devices, IP shortening |
 | `axle_sessions_history` user meta | Sign-in history: device, IP address as stored, times, how each session ended. Kept for the retention time, 100 entries at most |
-| `axle_sessions_not_me` user meta | Hashes of "This wasn't me" links with the session handle and expiry. 5 at most, removed when used or expired |
+| `axle_sessions_not_me` user meta | Hashes of "This wasn't me" links with what each is for (the session handle, or the application password and where it was made), the address the email went to, and the expiry. 5 at most, removed when used or expired |
 | `axle_sessions_not_me_events` option | The last 50 reports (not autoloaded) |
 | `axle_sessions_incidents` option | The last 20 runs of Sign everyone out (not autoloaded) |
 | `axle_sessions_prune_cursor` option (network option on multisite) | Where the hourly clean-up carries on |

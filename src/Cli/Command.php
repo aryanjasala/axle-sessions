@@ -310,10 +310,11 @@ final class Command {
 				'scope'         => (string) $event['scope'],
 				'ended'         => (int) $event['ended'],
 				'app_passwords' => NotMe::app_password_names( $event ),
+				'kind'          => NotMe::kind( $event ),
 			);
 		}
 
-		\WP_CLI\Utils\format_items( (string) ( $assoc_args['format'] ?? 'table' ), $rows, array( 'user', 'device', 'ip', 'reported', 'scope', 'ended', 'app_passwords' ) );
+		\WP_CLI\Utils\format_items( (string) ( $assoc_args['format'] ?? 'table' ), $rows, array( 'user', 'device', 'ip', 'reported', 'scope', 'ended', 'app_passwords', 'kind' ) );
 	}
 
 	/**
