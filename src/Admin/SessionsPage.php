@@ -830,7 +830,7 @@ final class SessionsPage implements Service {
 		?>
 		<section class="axle-card axle-sessions-reports" aria-labelledby="axle-sessions-reports-title">
 			<h2 class="axle-card__title" id="axle-sessions-reports-title"><?php esc_html_e( 'Reported as "This wasn\'t me"', 'axle-sessions' ); ?></h2>
-			<p class="description"><?php esc_html_e( 'People who answered a new sign-in email by saying it was not them, in the last 30 days. Their sessions were signed out, their password was reset and their application passwords were revoked.', 'axle-sessions' ); ?></p>
+			<p class="description"><?php esc_html_e( 'People who answered a new sign-in email by saying it was not them, in the last 30 days. Each report signed the account out and made its password stop working. The last column lists the application passwords it revoked.', 'axle-sessions' ); ?></p>
 			<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Reports', 'axle-sessions' ); ?>">
 				<table class="widefat striped axle-sessions-report-table">
 					<thead>
@@ -915,6 +915,11 @@ final class SessionsPage implements Service {
 	 */
 	private function render_incident_form(): void {
 		$totals = $this->sessions->totals();
+		$own    = $this->sessions->count( get_current_user_id() );
+		$others = array(
+			'sessions' => max( 0, $totals['sessions'] - $own ),
+			'users'    => max( 0, $totals['users'] - ( $own > 0 ? 1 : 0 ) ),
+		);
 		$apps   = AppPasswords::totals( array( get_current_user_id() ) );
 		$word   = Incident::confirm_word();
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only error code from our own redirect.
@@ -933,12 +938,30 @@ final class SessionsPage implements Service {
 					<?php
 					echo esc_html(
 						sprintf(
-							/* translators: 1: number of sessions, 2: number of users. */
-							__( '%1$s active sessions of %2$s users will end. Each one is signed out the next time it loads a page. This cannot be undone. People can sign in again with their password, unless you also make passwords stop working.', 'axle-sessions' ),
-							number_format_i18n( $totals['sessions'] ),
-							number_format_i18n( $totals['users'] )
+							/* translators: 1: number of sessions, such as "12 active sessions", 2: number of people, such as "5 other people". */
+							__( 'Up to %1$s of %2$s will end, fewer when you leave a role out below. Each one is signed out the next time it loads a page. This cannot be undone. People can sign in again with their password, unless you also make passwords stop working.', 'axle-sessions' ),
+							sprintf(
+								/* translators: %s: number of sessions. */
+								_n( '%s active session', '%s active sessions', $others['sessions'], 'axle-sessions' ),
+								number_format_i18n( $others['sessions'] )
+							),
+							sprintf(
+								/* translators: %s: number of people. */
+								_n( '%s other person', '%s other people', $others['users'], 'axle-sessions' ),
+								number_format_i18n( $others['users'] )
+							)
 						)
 					);
+					if ( $own > 0 ) {
+						echo ' ';
+						echo esc_html(
+							sprintf(
+								/* translators: %s: number of the person's own sessions. */
+								_n( 'Your own %s session ends too, unless you keep yourself signed in.', 'Your own %s sessions end too, unless you keep yourself signed in.', $own, 'axle-sessions' ),
+								number_format_i18n( $own )
+							)
+						);
+					}
 					?>
 				</p>
 				<?php wp_nonce_field( 'axle_sessions_incident' ); ?>

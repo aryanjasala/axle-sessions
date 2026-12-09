@@ -44,12 +44,81 @@ final class Sessions implements Service {
 	}
 
 	/**
-	 * Clears the cached totals whenever a user's sessions change.
+	 * Clears the cached totals whenever a user's sessions change, and removes sessions a new password ended.
 	 */
 	public function register(): void {
 		foreach ( array( 'added_user_meta', 'updated_user_meta', 'deleted_user_meta' ) as $hook ) {
 			add_action( $hook, array( $this, 'flush_totals' ), 10, 3 );
 		}
+		add_action( 'wp_set_password', array( $this, 'on_password_set' ), 10, 3 );
+		add_action( 'after_password_reset', array( $this, 'on_password_reset' ) );
+		add_action( 'profile_update', array( $this, 'on_profile_update' ), 10, 2 );
+	}
+
+	/**
+	 * A password was set with wp_set_password(): every login cookie made with the old one stops working.
+	 *
+	 * Since WordPress 6.9, wp_update_user() fires the same action before it saves the new
+	 * password. The password has not changed yet then, so nothing happens here, and
+	 * on_profile_update() handles it once it is saved.
+	 *
+	 * @param string $password Plain password. Not used.
+	 * @param int    $user_id  User ID.
+	 * @param mixed  $old_user The user before the change, a WP_User, from WordPress 6.7.
+	 */
+	public function on_password_set( $password, $user_id, $old_user = null ): void {
+		$user_id = (int) $user_id;
+		if ( $old_user instanceof \WP_User ) {
+			$now = get_userdata( $user_id );
+			if ( ! $now || $now->user_pass === $old_user->user_pass ) {
+				return;
+			}
+		}
+
+		$this->end_after_password_change( $user_id, true );
+	}
+
+	/**
+	 * A password was reset from the "Lost your password?" link. Core signs nobody in after it.
+	 *
+	 * @param mixed $user The user, a WP_User.
+	 */
+	public function on_password_reset( $user ): void {
+		if ( $user instanceof \WP_User ) {
+			$this->end_after_password_change( $user->ID, false );
+		}
+	}
+
+	/**
+	 * A profile was saved: when the password changed, the sessions made with the old one are gone.
+	 *
+	 * @param int   $user_id  User ID.
+	 * @param mixed $old_user The user before the update, a WP_User.
+	 */
+	public function on_profile_update( $user_id, $old_user = null ): void {
+		$user = get_userdata( (int) $user_id );
+		if ( $user && $old_user instanceof \WP_User && $user->user_pass !== $old_user->user_pass ) {
+			$this->end_after_password_change( (int) $user_id, true );
+		}
+	}
+
+	/**
+	 * Removes the sessions a password change ended.
+	 *
+	 * WordPress does not delete sessions when a password changes. Their cookies stop
+	 * working, but the sessions stay stored until they expire, so they would still be
+	 * listed and counted towards the session limit. When people change their own
+	 * password, core gives the browser they use a new cookie for the same session, so
+	 * that one is kept.
+	 *
+	 * @param int  $user_id      User ID.
+	 * @param bool $keep_current Keep the session this request was made with, when it is the user's own.
+	 * @return int Sessions ended.
+	 */
+	public function end_after_password_change( int $user_id, bool $keep_current ): int {
+		$keep = $keep_current && get_current_user_id() === $user_id ? $this->current_verifier() : '';
+
+		return $this->revoke_others( $user_id, $keep, 'password' );
 	}
 
 	/**
@@ -228,7 +297,7 @@ final class Sessions implements Service {
 	 *
 	 * @param int    $user_id  User ID.
 	 * @param string $verifier Verifier.
-	 * @param string $context  Where it was ended: profile, admin, bulk, cli, or a caller's own.
+	 * @param string $context  Where it was ended: profile, admin, bulk, cli, password, or a caller's own.
 	 * @return bool Whether a session was ended.
 	 */
 	public function revoke( int $user_id, string $verifier, string $context ): bool {
@@ -242,7 +311,7 @@ final class Sessions implements Service {
 		 *
 		 * @param int    $user_id User the session belonged to.
 		 * @param array  $session Session data: expiration, ip, ua, login, last_seen and handle.
-		 * @param string $context profile, admin, bulk, cli.
+		 * @param string $context profile, admin, bulk, cli, swap, not_me, or password (the password changed, so the session stopped working).
 		 */
 		do_action( 'axle_sessions_session_revoked', $user_id, $session + array( 'handle' => $this->handle( $user_id, $verifier ) ), $context );
 

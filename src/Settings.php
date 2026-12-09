@@ -16,6 +16,11 @@ defined( 'ABSPATH' ) || exit;
  * the settings are a network option on multisite (a normal option otherwise).
  * Policies are set per role. A user with several roles gets the most generous
  * value of each: no limit beats any limit, and a longer limit beats a shorter one.
+ *
+ * On multisite a session works on every site of the network, so the policy must
+ * not disappear on a site where the user has no role. Super admins always get the
+ * Administrator policy, and other users fall back to their roles on their primary
+ * site.
  */
 final class Settings {
 
@@ -174,7 +179,7 @@ final class Settings {
 	 */
 	public function shared_mode_for( \WP_User $user ): string {
 		$rank = count( self::SHARED_MODES );
-		foreach ( (array) $user->roles as $role ) {
+		foreach ( $this->policy_roles( $user ) as $role ) {
 			$rank = min( $rank, (int) array_search( $this->shared_mode( (string) $role ), self::SHARED_MODES, true ) );
 		}
 
@@ -432,6 +437,67 @@ final class Settings {
 	}
 
 	/**
+	 * The roles whose policies apply to a user.
+	 *
+	 * On a single site these are the user's roles. On multisite a super admin gets the
+	 * Administrator policy on every site, and a user with no role on the current site
+	 * gets the roles they have on their primary site. Without that, a session reused on
+	 * such a site would have no limit and no idle timeout there.
+	 *
+	 * @param \WP_User $user User.
+	 * @return string[]
+	 */
+	public function policy_roles( \WP_User $user ): array {
+		$roles = array_values( array_map( 'strval', (array) $user->roles ) );
+
+		if ( is_multisite() ) {
+			if ( is_super_admin( $user->ID ) ) {
+				$roles = array( 'administrator' );
+			} elseif ( ! $roles ) {
+				$roles = self::primary_site_roles( $user );
+			}
+		}
+
+		/**
+		 * Filters the roles whose session policies apply to a user.
+		 *
+		 * @param string[] $roles Roles on the current site. On multisite: administrator for super admins, and the
+		 *                        roles on the primary site for users with no role on the current one.
+		 * @param \WP_User $user  The user.
+		 */
+		$filtered = (array) apply_filters( 'axle_sessions_policy_roles', $roles, $user );
+
+		return array_values( array_filter( array_map( 'strval', $filtered ) ) );
+	}
+
+	/**
+	 * A user's roles on their primary site, read from user meta without switching sites.
+	 *
+	 * @param \WP_User $user User.
+	 * @return string[]
+	 */
+	private static function primary_site_roles( \WP_User $user ): array {
+		global $wpdb;
+
+		$site = (int) get_user_meta( $user->ID, 'primary_blog', true );
+		$site = $site > 0 ? $site : (int) get_main_site_id();
+		if ( $site < 1 || get_current_blog_id() === $site ) {
+			return array();
+		}
+
+		$caps  = get_user_meta( $user->ID, $wpdb->get_blog_prefix( $site ) . 'capabilities', true );
+		$roles = array();
+		foreach ( is_array( $caps ) ? $caps : array() as $name => $granted ) {
+			// Capabilities given to the user directly sit in the same list. Only roles have a policy.
+			if ( $granted && wp_roles()->is_role( (string) $name ) ) {
+				$roles[] = (string) $name;
+			}
+		}
+
+		return $roles;
+	}
+
+	/**
 	 * The most generous value of one policy setting across a user's roles.
 	 *
 	 * @param \WP_User $user User.
@@ -440,7 +506,7 @@ final class Settings {
 	 */
 	private function most_generous( \WP_User $user, string $key ): int {
 		$values = array();
-		foreach ( (array) $user->roles as $role ) {
+		foreach ( $this->policy_roles( $user ) as $role ) {
 			$values[] = (int) $this->policy( (string) $role )[ $key ];
 		}
 

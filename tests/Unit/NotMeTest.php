@@ -16,6 +16,8 @@ use Brain\Monkey\Actions;
 use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 
+require_once dirname( __DIR__ ) . '/Stubs/app-passwords.php';
+
 function wp_parse_url_for_test( string $url, string $part ) {
 	return parse_url( $url, $part === 'query' ? PHP_URL_QUERY : PHP_URL_HOST );
 }
@@ -204,17 +206,109 @@ final class NotMeTest extends SessionTestCase {
 		$this->assertArrayNotHasKey( NotMe::META, $this->meta[7] );
 	}
 
-	public function test_the_scope_setting_can_limit_it_to_the_reported_session(): void {
+	public function test_the_scope_setting_reports_one_session_and_the_new_password_ends_the_rest(): void {
 		$this->policies( array(), array( 'not_me_scope' => 'session' ) );
-		list( , , $key ) = $this->link();
-		$other           = $this->session( 7, 'tablet' );
-		$not_me          = $this->not_me();
+		list( , , $key, $session ) = $this->link();
+		$this->session( 7, 'tablet' );
+		$contexts = array();
+		Actions\expectDone( 'axle_sessions_session_revoked' )->twice()->whenHappen(
+			static function ( $user_id, $ended, $context ) use ( &$contexts ) {
+				$contexts[ $ended['handle'] ] = $context;
+			}
+		);
+		$not_me = $this->not_me();
 
 		$report = $not_me->redeem( $not_me->lookup( $key ) );
 
-		$this->assertSame( 1, $report['ended'] );
-		$this->assertSame( array( $other ), array_keys( $this->stored( 7 ) ) );
+		$this->assertSame( 'not_me', $contexts[ $session['handle'] ], 'Only the reported session is "This wasn\'t me".' );
+		$this->assertSame( array( 'not_me', 'password' ), array_values( $contexts ) );
+		$this->assertSame( array(), $this->stored( 7 ), 'The new password ended the tablet too, so it no longer counts or shows.' );
+		$this->assertSame( 2, $report['ended'] );
 		$this->assertArrayHasKey( 7, $this->passwords, 'The password is retired either way.' );
+	}
+
+	public function test_pressing_the_button_while_signed_in_to_the_account_ends_that_browser_too(): void {
+		$this->policies( array(), array( 'not_me_scope' => 'session' ) );
+		list( , , $key ) = $this->link();
+		$this->session( 7, 'desk' );
+		$this->current_user = 7;
+		$this->token        = 'desk';
+		$not_me             = $this->not_me();
+
+		$report = $not_me->redeem( $not_me->lookup( $key ) );
+
+		$this->assertSame( array(), $this->stored( 7 ), 'Its cookie stopped working with the old password.' );
+		$this->assertSame( 2, $report['ended'] );
+	}
+
+	public function test_the_reset_link_never_goes_to_an_address_changed_after_the_alert(): void {
+		list( $user, , $key ) = $this->link();
+		$user->user_email     = 'someone-else@example.net';
+		$not_me               = $this->not_me();
+
+		$report = $not_me->redeem( $not_me->lookup( $key ) );
+
+		$this->assertFalse( $report['reset'] );
+		$this->assertTrue( $report['email_changed'] );
+		$this->assertSame( array(), $this->stored( 7 ), 'The account is still signed out.' );
+		$this->assertArrayHasKey( 7, $this->passwords, 'And its password still stops working.' );
+		$this->assertSame( array( array( 'owner@example.com' ) ), array_column( $this->sent, 'to' ), 'Only the administrators are emailed.' );
+		$this->assertStringContainsString( 'it was alice@example.com and is now someone-else@example.net', $this->sent[0]['message'] );
+		$this->assertStringContainsString( 'No reset link was sent', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'a reset link was sent to its owner', $this->sent[0]['message'] );
+	}
+
+	public function test_the_same_address_in_another_case_still_gets_the_reset_link(): void {
+		list( $user, , $key ) = $this->link();
+		$user->user_email     = 'Alice@Example.com';
+		$not_me               = $this->not_me();
+
+		$report = $not_me->redeem( $not_me->lookup( $key ) );
+
+		$this->assertTrue( $report['reset'] );
+		$this->assertFalse( $report['email_changed'] );
+		$this->assertSame( 'Alice@Example.com', $this->sent[0]['to'] );
+	}
+
+	public function test_a_link_from_before_the_address_was_remembered_still_sends_the_reset_link(): void {
+		list( , , $key ) = $this->link();
+		foreach ( $this->meta[7][ NotMe::META ] as $hash => $stored ) {
+			unset( $this->meta[7][ NotMe::META ][ $hash ]['email'] );
+		}
+		$not_me = $this->not_me();
+
+		$report = $not_me->redeem( $not_me->lookup( $key ) );
+
+		$this->assertTrue( $report['reset'] );
+		$this->assertSame( 'alice@example.com', $this->sent[0]['to'] );
+	}
+
+	public function test_the_reset_email_only_mentions_application_passwords_when_some_were_revoked(): void {
+		list( , , $key ) = $this->link();
+		$not_me          = $this->not_me();
+
+		$not_me->redeem( $not_me->lookup( $key ) );
+
+		$this->assertStringContainsString( 'We signed the account out and its password no longer works.', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'application password', $this->sent[0]['message'] );
+
+		$this->sent                        = array();
+		list( , , $key )                   = $this->link();
+		\WP_Application_Passwords::$store = array(
+			7 => array(
+				array(
+					'uuid'      => 'u1',
+					'name'      => 'Deploy',
+					'created'   => time() - 60,
+					'last_used' => null,
+					'password'  => 'hash',
+				),
+			),
+		);
+		$not_me->redeem( $not_me->lookup( $key ) );
+		\WP_Application_Passwords::$store = array();
+
+		$this->assertStringContainsString( 'and 1 application password was revoked.', $this->sent[0]['message'] );
 	}
 
 	public function test_it_still_secures_the_account_when_the_session_is_already_gone(): void {
@@ -374,6 +468,38 @@ final class NotMeTest extends SessionTestCase {
 		$this->assertSame( 2, $job['after'] );
 		$this->assertSame( array(), $this->stored( 2 ) );
 		$this->assertNotEmpty( $this->stored( 3 ) );
+	}
+
+	public function test_signing_yourself_out_too_waits_until_everyone_else_was_visited(): void {
+		$this->user( 1, 'admin', array( 'administrator' ) );
+		$this->user( 2, 'bob', array( 'editor' ) );
+		$this->user( 3, 'carol', array( 'editor' ) );
+		$this->session( 1, 'a1' );
+		$this->session( 1, 'a2' );
+		$this->session( 2, 'b1' );
+		$this->session( 3, 'c1' );
+		$this->current_user = 1;
+		$incident           = new Incident( $this->store );
+
+		// The first slice runs out of time right after the person running it.
+		\WP_User_Query::$queue = array( array( 1, 2, 3 ) );
+		$job                   = $incident->run( $incident->start( array( 'keep_current' => false ) ), 0.0000001 );
+
+		$this->assertFalse( $job['done'] );
+		$this->assertCount( 2, $this->stored( 1 ), 'Still signed in, so the screen can carry the job on.' );
+
+		// The next slice, from the progress page.
+		\WP_User_Query::$queue = array( array( 2, 3 ) );
+		Actions\expectDone( 'axle_sessions_incident_finished' )->once();
+		$job = $incident->run( $job, 0.0 );
+
+		$this->assertTrue( $job['done'] );
+		$this->assertSame( array(), $this->stored( 1 ), 'Signed out at the end.' );
+		$this->assertSame( array(), $this->stored( 2 ) );
+		$this->assertSame( array(), $this->stored( 3 ) );
+		$this->assertSame( 4, $job['sessions'] );
+		$this->assertSame( 3, $job['users'] );
+		$this->assertCount( 1, $incident->log(), 'The run is logged.' );
 	}
 
 	public function test_the_typed_words_are_filterable_and_never_empty(): void {

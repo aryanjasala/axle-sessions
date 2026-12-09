@@ -18,8 +18,10 @@ defined( 'ABSPATH' ) || exit;
  * will happen, and nothing changes until the person presses the button on it,
  * so mail scanners that open links do no harm. Pressing the button signs the
  * session out (or every session, a setting), makes the password stop working
- * so the next sign-in goes through "Lost your password?", emails a reset link
- * to the address on the account, and tells the site administrators.
+ * so the next sign-in goes through "Lost your password?", which also ends every
+ * other session, emails a reset link to the address the alert went to, and
+ * tells the site administrators. When the address on the account changed after
+ * the alert, no reset link is sent and the administrators get both addresses.
  *
  * The link holds a random token. Only a keyed hash of it is stored, bound to
  * the user and to the one session it was sent for, and removed the moment it
@@ -90,6 +92,8 @@ final class NotMe implements Service {
 			'expires' => $now + $this->settings->not_me_lifetime(),
 			'device'  => UserAgent::parse( isset( $session['ua'] ) && is_string( $session['ua'] ) ? $session['ua'] : '' )['label'],
 			'login'   => (int) ( $session['login'] ?? $now ),
+			// The address the email goes to. A reset link is only ever sent back to it.
+			'email'   => (string) $user->user_email,
 		);
 		// Keep the newest few: an old email's link stops working once five newer ones exist.
 		uasort(
@@ -157,8 +161,12 @@ final class NotMe implements Service {
 	/**
 	 * Uses a link: ends the session, retires the password, sends the reset link and tells the administrators.
 	 *
+	 * The reset link only goes to the address the alert was sent to. When the address
+	 * on the account changed since then, no reset link is sent, and the administrators
+	 * are told both addresses.
+	 *
 	 * @param array $found The result of lookup().
-	 * @return array{user: int, time: int, device: string, ip: string, scope: string, ended: int, reset: bool, app_passwords: array} The report.
+	 * @return array{user: int, time: int, device: string, ip: string, scope: string, ended: int, reset: bool, email_changed: bool, app_passwords: array} The report.
 	 */
 	public function redeem( array $found ): array {
 		$user = $found['user'];
@@ -174,28 +182,34 @@ final class NotMe implements Service {
 		}
 
 		$scope   = $this->settings->not_me_scope( $user );
+		$before  = $this->sessions->count( $user->ID );
 		$session = $this->sessions->find( (string) $link['handle'] );
 		$session = null !== $session && $session['user_id'] === $user->ID ? $session : null;
 		$ip      = null !== $session && isset( $session['session']['ip'] ) && is_string( $session['session']['ip'] ) ? $this->sessions->storable_ip( $session['session']['ip'], $user->ID ) : '';
 
 		if ( 'all' === $scope ) {
-			$ended = $this->sessions->sign_out_everywhere( $user->ID, 'not_me' );
-		} else {
-			$ended = null !== $session && $this->sessions->revoke( $user->ID, $session['verifier'], 'not_me' ) ? 1 : 0;
+			$this->sessions->sign_out_everywhere( $user->ID, 'not_me' );
+		} elseif ( null !== $session ) {
+			$this->sessions->revoke( $user->ID, $session['verifier'], 'not_me' );
 		}
 
 		self::retire_password( $user->ID );
-		$keys  = $this->revoke_app_passwords( $user->ID );
-		$reset = $this->send_reset_email( $user );
+		// The new password ends every other session too, even one in the browser this was pressed in.
+		$this->sessions->end_after_password_change( $user->ID, false );
 
-		$report = array(
+		$keys    = $this->revoke_app_passwords( $user->ID );
+		$sent_to = isset( $link['email'] ) && is_string( $link['email'] ) ? $link['email'] : '';
+		$changed = '' !== $sent_to && 0 !== strcasecmp( $sent_to, (string) $user->user_email );
+		$reset   = ! $changed && $this->send_reset_email( $user, $keys );
+		$report  = array(
 			'user'          => $user->ID,
 			'time'          => time(),
 			'device'        => (string) $link['device'],
 			'ip'            => $ip,
 			'scope'         => $scope,
-			'ended'         => $ended,
+			'ended'         => max( 0, $before - $this->sessions->count( $user->ID ) ),
 			'reset'         => $reset,
+			'email_changed' => $changed,
 			'app_passwords' => $keys,
 		);
 		$this->log( $report );
@@ -204,11 +218,11 @@ final class NotMe implements Service {
 		 * Fires after someone pressed "This wasn't me" for a sign-in.
 		 *
 		 * @param \WP_User $user   The account.
-		 * @param array    $report user, time, device, ip, scope (all or session), ended (sessions signed out), reset (whether the reset email was sent) and app_passwords (the application passwords that were revoked: each with name, created and last_used, no secrets).
+		 * @param array    $report user, time, device, ip, scope (all or session), ended (sessions signed out, including those the new password ended), reset (whether the reset email was sent), email_changed (whether the address on the account changed since the alert, so no reset email was sent) and app_passwords (the application passwords that were revoked: each with name, created and last_used, no secrets).
 		 */
 		do_action( 'axle_sessions_not_me_reported', $user, $report );
 
-		$this->alert_administrators( $user, $report );
+		$this->alert_administrators( $user, $report, $changed ? $sent_to : '' );
 
 		return $report;
 	}
@@ -376,10 +390,14 @@ final class NotMe implements Service {
 		}
 
 		$report = $this->redeem( $found );
-		$text   = $report['reset']
-			? __( 'Done. We signed the account out and its password no longer works. We sent a link to the email address on the account so you can choose a new one.', 'axle-sessions' )
-			: __( 'Done. We signed the account out and its password no longer works. We could not send the email, so use "Lost your password?" on the sign-in page to choose a new one.', 'axle-sessions' );
-		$more   = array( __( 'A site administrator has been told.', 'axle-sessions' ) );
+		if ( $report['email_changed'] ) {
+			$text = __( 'Done. We signed the account out and its password no longer works. The email address on the account was changed after we emailed you, so we did not send a reset link to it. Ask a site administrator to help you back in.', 'axle-sessions' );
+		} elseif ( $report['reset'] ) {
+			$text = __( 'Done. We signed the account out and its password no longer works. We sent a link to the email address on the account so you can choose a new one.', 'axle-sessions' );
+		} else {
+			$text = __( 'Done. We signed the account out and its password no longer works. We could not send the email, so use "Lost your password?" on the sign-in page to choose a new one.', 'axle-sessions' );
+		}
+		$more = array( __( 'A site administrator has been told.', 'axle-sessions' ) );
 		if ( $report['app_passwords'] ) {
 			array_unshift(
 				$more,
@@ -416,7 +434,7 @@ final class NotMe implements Service {
 
 		$what = 'all' === $scope
 			? __( 'We will sign the account out on every device, including this one.', 'axle-sessions' )
-			: __( 'We will sign that device out.', 'axle-sessions' );
+			: __( 'We will sign that device out. The new password signs out every other device too.', 'axle-sessions' );
 
 		ob_start();
 		?>
@@ -496,26 +514,14 @@ final class NotMe implements Service {
 		 */
 		$max = max( 3, (int) apply_filters( 'axle_sessions_not_me_attempts', 10 ) );
 
-		return (int) get_transient( $this->limit_key() ) >= $max;
+		return RateLimit::is_limited( 'not_me', $max );
 	}
 
 	/**
 	 * Counts one wrong key.
 	 */
 	private function count_failure(): void {
-		set_transient( $this->limit_key(), (int) get_transient( $this->limit_key() ) + 1, 15 * MINUTE_IN_SECONDS );
-	}
-
-	/**
-	 * Transient name for the caller's address.
-	 *
-	 * @return string
-	 */
-	private function limit_key(): string {
-		// Only a counter key, hashed with a salt: the address is never stored or shown.
-		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : ''; // phpcs:ignore WordPressVIPMinimum.Variables.ServerVariables.UserControlledHeaders, WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__REMOTE_ADDR__
-
-		return 'axle_sessions_nm_' . substr( hash_hmac( 'sha256', $ip, wp_salt( 'auth' ) ), 0, 32 );
+		RateLimit::count_failure( 'not_me' );
 	}
 
 	/**
@@ -551,32 +557,42 @@ final class NotMe implements Service {
 	 * Emails the account a link to choose a new password.
 	 *
 	 * @param \WP_User $user The account.
+	 * @param array[]  $keys The application passwords that were revoked.
 	 * @return bool Whether the email was sent.
 	 */
-	private function send_reset_email( \WP_User $user ): bool {
+	private function send_reset_email( \WP_User $user, array $keys ): bool {
 		$key = get_password_reset_key( $user );
 		if ( is_wp_error( $key ) ) {
 			return false;
 		}
 
-		$site  = wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES );
-		$url   = network_site_url( 'wp-login.php?action=rp&key=' . $key . '&login=' . rawurlencode( $user->user_login ), 'login' );
+		$site = wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES );
+		$url  = network_site_url( 'wp-login.php?action=rp&key=' . $key . '&login=' . rawurlencode( $user->user_login ), 'login' );
+		$done = $keys
+			? sprintf(
+				/* translators: %s: number of application passwords. */
+				_n( 'We signed the account out, its password no longer works, and %s application password was revoked.', 'We signed the account out, its password no longer works, and %s application passwords were revoked.', count( $keys ), 'axle-sessions' ),
+				number_format_i18n( count( $keys ) )
+			)
+			: __( 'We signed the account out and its password no longer works.', 'axle-sessions' );
+
 		$email = array(
 			'to'      => $user->user_email,
 			/* translators: %s: site name. */
 			'subject' => sprintf( __( '[%s] Choose a new password', 'axle-sessions' ), $site ),
 			'message' => sprintf(
-				/* translators: 1: site name, 2: link to choose a new password. */
+				/* translators: 1: site name, 2: what was done, such as "We signed the account out and its password no longer works.", 3: link to choose a new password. */
 				__(
-					'Someone reported a sign-in to your account on %1$s as "This wasn\'t me". We signed the account out, its password no longer works, and its application passwords were revoked.
+					'Someone reported a sign-in to your account on %1$s as "This wasn\'t me". %2$s
 
 Choose a new password here:
-%2$s
+%3$s
 
 If you did not report it, ask a site administrator for help.',
 					'axle-sessions'
 				),
 				$site,
+				$done,
 				$url
 			),
 			'headers' => array(),
@@ -584,6 +600,8 @@ If you did not report it, ask a site administrator for help.',
 
 		/**
 		 * Filters the email with the link to choose a new password. Return false, or an empty `to`, to skip it.
+		 *
+		 * It is never sent when the address on the account changed after the new device email went out.
 		 *
 		 * @param array|false $email to, subject, message and headers, as wp_mail() takes them.
 		 * @param \WP_User    $user  The account.
@@ -599,10 +617,11 @@ If you did not report it, ask a site administrator for help.',
 	/**
 	 * Tells the site administrators.
 	 *
-	 * @param \WP_User $user   The account.
-	 * @param array    $report The report.
+	 * @param \WP_User $user    The account.
+	 * @param array    $report  The report.
+	 * @param string   $sent_to The address the alert went to, when the account has another one now. Empty otherwise.
 	 */
-	private function alert_administrators( \WP_User $user, array $report ): void {
+	private function alert_administrators( \WP_User $user, array $report, string $sent_to = '' ): void {
 		$default = array_filter( array( (string) ( is_multisite() ? get_site_option( 'admin_email' ) : get_option( 'admin_email' ) ) ) );
 
 		/**
@@ -621,8 +640,20 @@ If you did not report it, ask a site administrator for help.',
 		$site       = wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES );
 		$apps_names = self::app_password_names( $report );
 		$apps_line  = '' === $apps_names ? __( 'none', 'axle-sessions' ) : $apps_names;
-		$message    = sprintf(
-			/* translators: 1: user login, 2: site name, 3: browser and system, 4: IP address, 5: number of sessions signed out, 6: names of the application passwords revoked, 7: link to the sessions screen. */
+		if ( '' !== $sent_to ) {
+			$reset_line = sprintf(
+				/* translators: 1: email address the alert was sent to, 2: email address on the account now. */
+				__( 'The password of the account no longer works. The email address on the account was changed after the new device email went out: it was %1$s and is now %2$s. No reset link was sent. If the owner did not make that change, put the old address back and send a password reset from the Users screen.', 'axle-sessions' ),
+				$sent_to,
+				(string) $user->user_email
+			);
+		} elseif ( ! empty( $report['reset'] ) ) {
+			$reset_line = __( 'The password of the account no longer works and a reset link was sent to its owner.', 'axle-sessions' );
+		} else {
+			$reset_line = __( 'The password of the account no longer works. The reset email could not be sent, so the owner has to use "Lost your password?".', 'axle-sessions' );
+		}
+		$message = sprintf(
+			/* translators: 1: user login, 2: site name, 3: browser and system, 4: IP address, 5: number of sessions signed out, 6: names of the application passwords revoked, 7: what happened to the password, 8: link to the sessions screen. */
 			__(
 				'The owner of the account "%1$s" on %2$s said a sign-in was not them.
 
@@ -631,8 +662,10 @@ IP address: %4$s
 Sessions signed out: %5$d
 Application passwords revoked: %6$s
 
-The password of the account no longer works and a reset link was sent to its owner. You can see the report on the Sessions screen:
-%7$s',
+%7$s
+
+You can see the report on the Sessions screen:
+%8$s',
 				'axle-sessions'
 			),
 			$user->user_login,
@@ -641,6 +674,7 @@ The password of the account no longer works and a reset link was sent to its own
 			'' !== $report['ip'] ? $report['ip'] : __( 'unknown', 'axle-sessions' ),
 			$report['ended'],
 			$apps_line,
+			$reset_line,
 			is_multisite() ? network_admin_url( 'users.php?page=user-sessions' ) : admin_url( 'users.php?page=user-sessions' )
 		);
 		$email = array(

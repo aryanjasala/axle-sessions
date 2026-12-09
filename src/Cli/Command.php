@@ -99,9 +99,8 @@ final class Command {
 	 *
 	 * ## OPTIONS
 	 *
-	 * [--user=<user>]
-	 * : Only this user: ID, login or email address. This is WP-CLI's global
-	 * --user flag, so the command also runs as that user.
+	 * [--for=<user>]
+	 * : Only this user: ID, login or email address.
 	 *
 	 * [--fields=<fields>]
 	 * : Comma-separated fields. Default handle,user,device,ip,signed_in,last_active,expires. Also: user_id, device_type, ua.
@@ -114,7 +113,7 @@ final class Command {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     wp axle-sessions list --user=admin
+	 *     wp axle-sessions list --for=admin
 	 *     wp axle-sessions list --format=count
 	 *
 	 * @subcommand list
@@ -124,10 +123,12 @@ final class Command {
 	 */
 	public function list_sessions( array $args, array $assoc_args ): void {
 		$query = array();
-		// WP-CLI keeps --user for itself (it sets the current user), so read it from its config.
-		$user = $assoc_args['user'] ?? \WP_CLI::get_config( 'user' );
-		if ( is_scalar( $user ) && '' !== (string) $user ) {
-			$query['user_id'] = $this->user_id( (string) $user );
+		$for   = isset( $assoc_args['for'] ) ? (string) $assoc_args['for'] : '';
+		if ( '' !== $for ) {
+			$query['user_id'] = $this->user_id( $for );
+		} elseif ( '' !== (string) \WP_CLI::get_config( 'user' ) ) {
+			// WP-CLI keeps --user for itself: it only says who runs the command.
+			\WP_CLI::warning( __( 'Listing the sessions of every user. --user only sets who runs the command; use --for=<user> to list one user\'s sessions.', 'axle-sessions' ) );
 		}
 
 		$rows = array_map(

@@ -32,7 +32,7 @@ add_filter( 'axle_sessions_idle_timeout', function ( $minutes, $user ) {
 `;
 
 const id = ( login ) => Number( wp( 'user', 'get', login, '--field=ID' ) );
-const sessions = ( login ) => JSON.parse( wp( 'axle-sessions', 'list', `--user=${ login }`, '--fields=handle,device,ip,ua,signed_in,last_active,expires', '--format=json' ) );
+const sessions = ( login ) => JSON.parse( wp( 'axle-sessions', 'list', `--for=${ login }`, '--fields=handle,device,ip,ua,signed_in,last_active,expires', '--format=json' ) );
 const raw = ( login ) => JSON.parse( wpEval( `echo wp_json_encode( get_user_meta( ${ id( login ) }, 'session_tokens', true ) ?: new stdClass() );` ) );
 const mail = () => JSON.parse( wpEval( `echo wp_json_encode( get_option( 'axle_sessions_e2e_mail', array() ) );` ) );
 // The This wasn't me link from the first new device email. Since WordPress 7.2, core also emails the
@@ -677,7 +677,12 @@ test.describe( 'Axle Sessions', () => {
 		const tab = await visitor.newPage();
 		await tab.goto( link );
 		await tab.getByRole( 'button', { name: 'This wasn\'t me, secure the account' } ).click();
-		expect( sessions( 'alice' ).map( ( s ) => s.device ) ).toEqual( [ 'Chrome on macOS' ] );
+		// Only the reported session counts as reported. The new password ends the other one too, so it is gone from the list.
+		expect( sessions( 'alice' ) ).toEqual( [] );
+		const ended = JSON.parse( wp( 'axle-sessions', 'history', 'alice', '--fields=device,reason', '--format=json' ) );
+		expect( ended.find( ( row ) => row.device === 'Safari on iOS' ).reason ).toBe( 'not_me' );
+		expect( ended.find( ( row ) => row.device === 'Chrome on macOS' ).reason ).toBe( 'password' );
+		expect( JSON.parse( wp( 'axle-sessions', 'reports', '--format=json' ) )[ 0 ] ).toMatchObject( { scope: 'session', ended: 2 } );
 
 		// Off: no link in new emails, and a link already sent stops working.
 		wp( 'axle-sessions', 'settings', '--not-me=off', '--not-me-scope=all' );
@@ -690,6 +695,84 @@ test.describe( 'Axle Sessions', () => {
 			expect( ( await request.get( bad ) ).status() ).toBe( 404 );
 		}
 		expect( ( await request.get( bad ) ).status() ).toBe( 429 );
+	} );
+
+	test( '"This wasn\'t me" never sends the reset link to an address changed after the alert', async ( { browser } ) => {
+		wp( 'axle-sessions', 'settings', '--new-device-email=on' );
+		await open( browser, 'alice', CHROME );
+		await open( browser, 'alice', IPHONE, '198.51.100.20' );
+		const link = notMeLink();
+		try {
+			wp( 'user', 'update', 'alice', '--user_email=alice-new@example.net', '--skip-email' );
+			const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+			contexts.push( visitor );
+			const tab = await visitor.newPage();
+			await tab.goto( link );
+			await tab.getByRole( 'button', { name: 'This wasn\'t me, secure the account' } ).click();
+			await expect( tab.locator( '#login' ) ).toContainText( 'we did not send a reset link to it' );
+
+			// Signed out and the password retired all the same.
+			expect( sessions( 'alice' ) ).toHaveLength( 0 );
+			// No reset link anywhere, and the administrators get both addresses.
+			const sent = mail();
+			expect( sent.filter( ( m ) => /action=rp&/.test( m.message ) ) ).toHaveLength( 0 );
+			expect( sent.pop().message ).toContain( 'it was alice@example.com and is now alice-new@example.net' );
+			expect( JSON.parse( wp( 'axle-sessions', 'reports', '--format=json' ) )[ 0 ] ).toMatchObject( { ended: 2 } );
+		} finally {
+			wp( 'user', 'update', 'alice', '--user_email=alice@example.com', '--skip-email' );
+		}
+	} );
+
+	test( 'a new password ends the sessions made with the old one, says so on their login screen, and keeps yours', async ( { browser } ) => {
+		const NEW_PASSWORD = 'e2e-Changed-Passw0rd-1';
+		const STRONG_PASSWORD = 'e2e-Str0nger-Passw0rd-2!';
+		// An administrator without Two Factor, one session at a time, refused when over.
+		wp( 'axle-sessions', 'set-policy', 'administrator', '--max-sessions=1' );
+		wp( 'axle-sessions', 'settings', '--limit-mode=block' );
+		const laptop = await open( browser, 'carol', IPHONE );
+		expect( sessions( 'carol' ) ).toHaveLength( 1 );
+
+		try {
+			// The password is reset for Carol. Her old session stops working and no longer counts.
+			wp( 'user', 'update', 'carol', `--user_pass=${ NEW_PASSWORD }`, '--skip-email' );
+			expect( sessions( 'carol' ) ).toHaveLength( 0 );
+			await laptop.page.goto( '/wp-admin/profile.php' );
+			await expect( laptop.page ).toHaveURL( /wp-login\.php/ );
+			await expect( laptop.page.locator( '.message' ) ).toContainText( 'You were signed out because the password of this account changed, at' );
+
+			// Signing in with the new password is not refused over a dead session.
+			const phone = await logInAs( browser, 'carol', NEW_PASSWORD, { userAgent: FIREFOX } );
+			contexts.push( phone.context );
+			await expect( phone.page.locator( '#login_error' ) ).toHaveCount( 0 );
+			expect( await signedIn( phone.page ) ).toBe( true );
+			expect( sessions( 'carol' ).map( ( s ) => s.ua ) ).toEqual( [ FIREFOX ] );
+
+			// Changing your own password on your profile keeps you signed in there and ends the rest.
+			wp( 'axle-sessions', 'set-policy', 'administrator', '--max-sessions=0' );
+			const desk = await logInAs( browser, 'carol', NEW_PASSWORD, { userAgent: CHROME } );
+			contexts.push( desk.context );
+			expect( sessions( 'carol' ) ).toHaveLength( 2 );
+			await phone.page.goto( '/wp-admin/profile.php' );
+			await phone.page.getByRole( 'button', { name: 'Set New Password' } ).click();
+			await phone.page.locator( '#pass1' ).fill( STRONG_PASSWORD );
+			await phone.page.locator( '#submit' ).click();
+			await expect( phone.page.locator( '#message, .notice-success' ).first() ).toBeVisible();
+			expect( await signedIn( phone.page ) ).toBe( true );
+			expect( await signedIn( desk.page ) ).toBe( false );
+			expect( sessions( 'carol' ).map( ( s ) => s.ua ) ).toEqual( [ FIREFOX ] );
+
+			// The session in use is still open in the history, so signing out later says so.
+			let history = JSON.parse( wp( 'axle-sessions', 'history', 'carol', '--fields=device,state,reason', '--format=json' ) );
+			expect( history.find( ( row ) => row.device === 'Firefox on Windows' ).state ).toBe( 'active' );
+			expect( history.find( ( row ) => row.device === 'Chrome on macOS' ).reason ).toBe( 'password' );
+			expect( history.find( ( row ) => row.device === 'Safari on iOS' ).reason ).toBe( 'password' );
+			await phone.page.goto( '/wp-login.php?action=logout' );
+			await phone.page.getByRole( 'link', { name: 'log out' } ).click();
+			history = JSON.parse( wp( 'axle-sessions', 'history', 'carol', '--fields=device,state,reason', '--format=json' ) );
+			expect( history.find( ( row ) => row.device === 'Firefox on Windows' ).reason ).toBe( 'signed_out' );
+		} finally {
+			wpEval( `wp_set_password( '${ PASSWORD }', get_user_by( 'login', 'carol' )->ID );` );
+		}
 	} );
 
 	test( 'sign-in history shows how sessions ended, and the login screen says why you were signed out', async ( { page, browser } ) => {
@@ -791,6 +874,9 @@ test.describe( 'Axle Sessions', () => {
 		await page.getByRole( 'link', { name: 'Sign everyone out' } ).click();
 		await expect( page.getByRole( 'heading', { name: 'Sign everyone out?' } ) ).toBeVisible();
 		await expect( page.locator( '.axle-sessions-incident-form' ) ).toContainText( 'This cannot be undone' );
+		// The count leaves your own sessions out and says so apart.
+		await expect( page.locator( '.axle-sessions-incident-form' ) ).toContainText( /Up to \d+ active sessions of \d+ other people will end/ );
+		await expect( page.locator( '.axle-sessions-incident-form' ) ).toContainText( /Your own \d+ sessions? ends? too, unless you keep yourself signed in/ );
 		const go = page.getByRole( 'button', { name: 'Sign everyone out' } );
 		const typed = page.getByLabel( /Type SIGN OUT to confirm/ );
 		await expect( go ).toBeDisabled();
@@ -1071,6 +1157,27 @@ test.describe( 'Axle Sessions', () => {
 		} finally {
 			wpEval( `@unlink( WPMU_PLUGIN_DIR . '/axle-sessions-e2e-widen.php' );` );
 		}
+	} );
+
+	test( 'slowed down on the device list, the person keeps their step and can finish after the wait', async ( { browser } ) => {
+		wp( 'axle-sessions', 'set-policy', 'author', '--max-sessions=1' );
+		wp( 'axle-sessions', 'settings', '--limit-mode=block' );
+		await open( browser, 'alice', IPHONE );
+		const second = await open( browser, 'alice', FIREFOX, '198.51.100.77' );
+		await expect( second.page ).toHaveURL( /action=axle_sessions_devices/ );
+		// Wrong tries from this network have used up its allowance.
+		const counter = `'axle_sessions_sw_' . substr( hash_hmac( 'sha256', '198.51.100.77', wp_salt( 'auth' ) ), 0, 32 )`;
+		wpEval( `set_transient( ${ counter }, 99, 900 );` );
+		try {
+			const limited = await second.page.goto( '/wp-login.php?action=axle_sessions_devices' );
+			expect( limited.status() ).toBe( 429 );
+			await expect( second.page.locator( '#login' ) ).toContainText( 'Too many attempts from this network' );
+			expect( ( await second.context.cookies() ).some( ( c ) => c.name.startsWith( 'axle_sessions_swap_' ) ) ).toBe( true );
+		} finally {
+			wpEval( `delete_transient( ${ counter } );` );
+		}
+		await second.page.goto( '/wp-login.php?action=axle_sessions_devices' );
+		await expect( second.page.locator( '#login' ) ).toContainText( 'Safari on iOS' );
 	} );
 
 	test( 'the device list works once, only in the browser that signed in, and only for a few minutes', async ( { browser } ) => {

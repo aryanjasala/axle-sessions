@@ -20,6 +20,8 @@ if ( ! class_exists( 'WP_User' ) ) {
 		public $user_email = '';
 		/** @var string */
 		public $display_name = '';
+		/** @var string */
+		public $user_pass = '';
 		/** @var string[] */
 		public $roles = array();
 

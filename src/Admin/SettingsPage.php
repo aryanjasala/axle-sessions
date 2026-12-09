@@ -146,7 +146,13 @@ final class SettingsPage implements Service {
 				<h2 class="axle-card__title"><?php esc_html_e( 'Policies per role', 'axle-sessions' ); ?></h2>
 				<p class="description">
 					<?php
-					esc_html_e( 'Leave a field at 0 for no limit, or for the WordPress default session length (2 days, 14 with "Remember Me"). A user with several roles gets the most generous value of each. Users with no role on this site have no limits.', 'axle-sessions' );
+					esc_html_e( 'Leave a field at 0 for no limit, or for the WordPress default session length (2 days, 14 with "Remember Me"). A user with several roles gets the most generous value of each.', 'axle-sessions' );
+					echo ' ';
+					if ( is_multisite() ) {
+						esc_html_e( 'Super admins get the Administrator policy on every site. On a site where someone has no role, the roles they have on their primary site apply.', 'axle-sessions' );
+					} else {
+						esc_html_e( 'Users with no role have no limits.', 'axle-sessions' );
+					}
 					?>
 				</p>
 				<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Policies per role', 'axle-sessions' ); ?>">
