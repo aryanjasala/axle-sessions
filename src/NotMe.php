@@ -822,6 +822,7 @@ final class NotMe implements Service {
 
 		ob_start();
 		?>
+		<p><?php echo esc_html( implode( ' ', $facts ) ); ?></p>
 		<p><?php esc_html_e( 'If it was you, close this page. Nothing has changed.', 'axle-sessions' ); ?></p>
 		<p><strong><?php esc_html_e( 'If it was not you, press the button. This is what happens:', 'axle-sessions' ); ?></strong></p>
 		<ul class="axle-sessions-guest-list">
@@ -829,7 +830,6 @@ final class NotMe implements Service {
 				<li><?php echo esc_html( $step ); ?></li>
 			<?php endforeach; ?>
 		</ul>
-		<p><?php echo esc_html( implode( ' ', $facts ) ); ?></p>
 		<form method="post" action="<?php echo esc_url( add_query_arg( 'action', self::ACTION, network_site_url( 'wp-login.php', 'login' ) ) ); ?>">
 			<input type="hidden" name="axle_sessions_key" value="<?php echo esc_attr( $key ); ?>">
 			<input type="hidden" name="axle_sessions_confirm" value="1">
