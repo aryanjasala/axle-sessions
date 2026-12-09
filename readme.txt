@@ -88,7 +88,7 @@ Yes. It revokes every application password on the account, and so does "Sign eve
 
 = Does it work with social login and two-factor plugins? =
 
-Yes, for plugins that sign people in through WordPress's own login functions. A plugin that sets the login cookie itself cannot be refused before the session exists, so in refuse mode that session is ended right after it starts.
+Yes, for plugins that sign people in through WordPress's own login functions. With the Two Factor plugin, the session limit, the device list and the new device email wait until the code was accepted, so a password alone signs no one out and sends no email. For another plugin that asks for a code after the password, see the `axle_sessions_uses_two_factor` filter in the reference. A plugin that sets the login cookie itself cannot be refused before the session exists, so in refuse mode that session is ended right after it starts.
 
 = How does it decide that an account looks shared? =
 

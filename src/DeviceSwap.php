@@ -22,9 +22,11 @@ defined( 'ABSPATH' ) || exit;
  * How the door stays shut for everyone else:
  *
  * - The list only appears after WordPress checked the password, and, when the
- *   account uses Two Factor, after the second step too. The decision is made on
- *   `wp_login` (late, so any plugin that takes over a login for a second step has
- *   already done so) and on `two_factor_user_authenticated`.
+ *   account uses Two Factor, after the second step too. For an account without a
+ *   second step the decision is made on `wp_login`. For an account with one it is
+ *   only made on `two_factor_user_authenticated`, once the code was accepted, and
+ *   the token remembers that. A token made any other way never opens the list of
+ *   an account with a second step.
  * - Nothing is signed in while the person looks at the list. The new session is
  *   removed again and the login cookies are cleared first.
  * - What lets the person back to the page is a random token in a cookie, never in
@@ -81,7 +83,7 @@ final class DeviceSwap implements Service {
 	 */
 	public function register(): void {
 		add_action( 'login_form_' . self::ACTION, array( $this, 'page' ) );
-		// Late: a login that needs a second step is taken over before these run.
+		// Only for accounts without a second step. Two Factor takes over later on wp_login, so an account with one waits for the next hook.
 		add_action( 'wp_login', array( $this, 'decide' ), 99, 2 );
 		add_action( 'two_factor_user_authenticated', array( $this, 'decide_after_two_factor' ), 99 );
 		add_action( 'shutdown', array( $this, 'drop_undecided' ), 0 );
@@ -134,7 +136,7 @@ final class DeviceSwap implements Service {
 	}
 
 	/**
-	 * The login succeeded all the way (wp_login): turns the held session into the device list.
+	 * The password was accepted (wp_login): turns the held session into the device list, for an account without a second step.
 	 *
 	 * @param string          $login Username.
 	 * @param \WP_User|string $user  The user.
@@ -144,16 +146,25 @@ final class DeviceSwap implements Service {
 			return;
 		}
 
-		$this->offer();
+		// The second step has not run yet: it comes after this hook. The list waits for decide_after_two_factor().
+		if ( self::uses_two_factor( $user ) ) {
+			return;
+		}
+
+		$this->offer( false );
 	}
 
 	/**
-	 * Two Factor finished its second step.
+	 * Two Factor accepted the second step: turns the held session into the device list.
+	 *
+	 * @param \WP_User|null $user The user.
 	 */
-	public function decide_after_two_factor(): void {
-		if ( null !== $this->undecided ) {
-			$this->offer();
+	public function decide_after_two_factor( $user = null ): void {
+		if ( null === $this->undecided || ! $user instanceof \WP_User || $user->ID !== $this->undecided['user']->ID ) {
+			return;
 		}
+
+		$this->offer( true );
 	}
 
 	/**
@@ -172,7 +183,7 @@ final class DeviceSwap implements Service {
 	}
 
 	/**
-	 * Whether the account uses a second step, so this plugin must not fire `wp_login` again.
+	 * Whether the account uses a second step: limits, announcements and the device list wait for it.
 	 *
 	 * @param \WP_User $user The user.
 	 * @return bool
@@ -184,8 +195,11 @@ final class DeviceSwap implements Service {
 		/**
 		 * Filters whether an account uses a second sign-in step.
 		 *
-		 * Return true for a second-step plugin other than Two Factor, so finishing a login after the
-		 * device list does not send the person through that step a second time.
+		 * Return true for a second-step plugin other than Two Factor that asks for its code after the
+		 * password. The session limit, the new device email and the sign-in history then wait until a
+		 * session is made after that step, and `wp_login` is not fired again after the device list. The
+		 * device list itself is only offered after Two Factor's `two_factor_user_authenticated`, so with
+		 * another plugin a login over the limit in refuse mode is refused instead.
 		 *
 		 * @param bool     $uses True when the user has a second step. Default: Two Factor says so.
 		 * @param \WP_User $user The user.
@@ -196,9 +210,10 @@ final class DeviceSwap implements Service {
 	/**
 	 * Ends the held login and sends the browser to the device list.
 	 *
+	 * @param bool $second_step Whether the second step was done in this login.
 	 * @return void
 	 */
-	private function offer(): void {
+	private function offer( bool $second_step ): void {
 		$held            = $this->undecided;
 		$this->undecided = null;
 		if ( null === $held ) {
@@ -229,19 +244,20 @@ final class DeviceSwap implements Service {
 		$remember = ! empty( $_POST['rememberme'] );
 		// phpcs:enable WordPress.Security.NonceVerification
 
-		$this->issue( $user, $remember, $redirect );
+		$this->issue( $user, $remember, $redirect, $second_step );
 		$this->go( add_query_arg( 'action', self::ACTION, network_site_url( 'wp-login.php', 'login' ) ) );
 	}
 
 	/**
 	 * Makes a new token for a user, saves its hash, and sets the cookie.
 	 *
-	 * @param \WP_User $user     The user.
-	 * @param bool     $remember Whether "Remember Me" was ticked.
-	 * @param string   $redirect Where to go after signing in.
+	 * @param \WP_User $user        The user.
+	 * @param bool     $remember    Whether "Remember Me" was ticked.
+	 * @param string   $redirect    Where to go after signing in.
+	 * @param bool     $second_step Whether the second step was done in this login. An account with a second step needs it.
 	 * @return string The raw token.
 	 */
-	public function issue( \WP_User $user, bool $remember, string $redirect ): string {
+	public function issue( \WP_User $user, bool $remember, string $redirect, bool $second_step = false ): string {
 		$token = bin2hex( random_bytes( self::TOKEN_BYTES ) );
 		$now   = time();
 
@@ -249,12 +265,13 @@ final class DeviceSwap implements Service {
 			$user->ID,
 			self::META,
 			array(
-				'hash'     => $this->hash( $token ),
-				'browser'  => $this->fingerprint(),
-				'created'  => $now,
-				'expires'  => $now + $this->settings->device_swap_lifetime(),
-				'remember' => $remember,
-				'redirect' => $redirect,
+				'hash'        => $this->hash( $token ),
+				'browser'     => $this->fingerprint(),
+				'created'     => $now,
+				'expires'     => $now + $this->settings->device_swap_lifetime(),
+				'remember'    => $remember,
+				'redirect'    => $redirect,
+				'second_step' => $second_step,
 			)
 		);
 		$this->set_cookie( $user->ID . '.' . $token, $now + $this->settings->device_swap_lifetime() );
@@ -359,7 +376,14 @@ final class DeviceSwap implements Service {
 			$this->expired( 403 );
 		}
 
-		$user = $found['user'];
+		$user        = $found['user'];
+		$second_step = ! empty( $found['record']['second_step'] );
+		// A token made before the second step was done never shows the devices of an account that has one.
+		if ( ! $this->may_finish( $user, $second_step ) ) {
+			$this->consume( $user->ID );
+			$this->expired( 403 );
+		}
+
 		if ( ! $post ) {
 			$this->render_list( $user, $found['token'], '' );
 			exit;
@@ -392,7 +416,7 @@ final class DeviceSwap implements Service {
 		$target = $this->sessions->find( $handle );
 		if ( null === $target || $target['user_id'] !== $user->ID || ! $this->sessions->revoke( $user->ID, $target['verifier'], 'swap' ) ) {
 			// The device was already gone, or the choice made no sense. A new token lets them look again.
-			$this->issue( $user, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ) );
+			$this->issue( $user, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ), $second_step );
 			$this->go(
 				add_query_arg(
 					array(
@@ -409,7 +433,7 @@ final class DeviceSwap implements Service {
 		// Still over the limit (it was lowered after people signed in): one more step.
 		$max = $this->settings->max_sessions( $user );
 		if ( $max > 0 && $this->active_count( $user ) >= $max ) {
-			$this->issue( $user, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ) );
+			$this->issue( $user, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ), $second_step );
 			$this->go(
 				add_query_arg(
 					array(
@@ -421,18 +445,34 @@ final class DeviceSwap implements Service {
 			);
 		}
 
-		$this->finish( $user, $ended, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ) );
+		$this->finish( $user, $ended, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ), $second_step );
+	}
+
+	/**
+	 * Whether a token may sign this account in: an account with a second step needs that step done in the same login.
+	 *
+	 * @param \WP_User $user        The user.
+	 * @param bool     $second_step Whether the token was issued after the second step.
+	 * @return bool
+	 */
+	private function may_finish( \WP_User $user, bool $second_step ): bool {
+		return $second_step || ! self::uses_two_factor( $user );
 	}
 
 	/**
 	 * Signs the person in after they ended a device, and sends them on. Does not return.
 	 *
-	 * @param \WP_User $user     The user.
-	 * @param array    $ended    The session that was ended, with its handle.
-	 * @param bool     $remember Whether "Remember Me" was ticked.
-	 * @param string   $redirect Where to go after signing in.
+	 * @param \WP_User $user        The user.
+	 * @param array    $ended       The session that was ended, with its handle.
+	 * @param bool     $remember    Whether "Remember Me" was ticked.
+	 * @param string   $redirect    Where to go after signing in.
+	 * @param bool     $second_step Whether the second step was done in this login.
 	 */
-	private function finish( \WP_User $user, array $ended, bool $remember, string $redirect ): void {
+	private function finish( \WP_User $user, array $ended, bool $remember, string $redirect, bool $second_step ): void {
+		if ( ! $this->may_finish( $user, $second_step ) ) {
+			$this->expired( 403 );
+		}
+
 		wp_set_current_user( $user->ID );
 		wp_set_auth_cookie( $user->ID, $remember );
 
@@ -447,7 +487,7 @@ final class DeviceSwap implements Service {
 		 */
 		do_action( 'axle_sessions_device_swapped', $user, $ended );
 
-		// A second step was already done, and firing wp_login would ask for it again.
+		// The second step was already done, and firing wp_login would ask for it again.
 		if ( ! self::uses_two_factor( $user ) ) {
 			do_action( 'wp_login', $user->user_login, $user ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's hook.
 		}
