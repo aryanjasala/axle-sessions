@@ -280,6 +280,154 @@ final class DeviceSwapTest extends SessionTestCase {
 		$this->assertTrue( DeviceSwap::uses_two_factor( $user ) );
 	}
 
+	public function test_an_account_with_a_second_step_is_never_offered_the_list_at_the_password_step(): void {
+		$user = $this->user( 7, 'alice' );
+		$this->policies( array( 'author' => array( 'max_sessions' => 1 ) ), array( 'limit_mode' => 'block' ) );
+		$old  = $this->session( 7, 'phone' );
+		$new  = $this->session( 7, 'laptop' );
+		$swap = $this->swap();
+		Filters\expectApplied( 'axle_sessions_uses_two_factor' )->andReturn( true );
+		Actions\expectDone( 'axle_sessions_device_swap_offered' )->never();
+
+		// wp_login at 99 runs before Two Factor asks for the code: no list, no token, nothing signed out.
+		$swap->hold( $user, $new, $this->store->get( 7, $new ) );
+		$swap->decide( 'alice', $user );
+		$this->assertArrayNotHasKey( DeviceSwap::META, $this->meta[7] );
+		$this->assertNotNull( $this->store->get( 7, $old ) );
+
+		// Two Factor then takes over and stops the request: the held session goes at the end.
+		$swap->drop_undecided();
+		$this->assertNull( $this->store->get( 7, $new ) );
+		$this->assertNotNull( $this->store->get( 7, $old ) );
+	}
+
+	public function test_after_the_second_step_the_list_is_offered_with_a_token_that_says_so(): void {
+		$user = $this->user( 7, 'alice' );
+		$bob  = $this->user( 8, 'bob' );
+		$this->policies( array( 'author' => array( 'max_sessions' => 1 ) ), array( 'limit_mode' => 'block' ) );
+		$this->session( 7, 'phone' );
+		$new  = $this->session( 7, 'laptop' );
+		$swap = $this->swap();
+		Filters\expectApplied( 'axle_sessions_uses_two_factor' )->andReturn( true );
+
+		$swap->hold( $user, $new, $this->store->get( 7, $new ) );
+		// Someone else's second step does nothing to this login.
+		$swap->decide_after_two_factor( $bob );
+		$swap->decide_after_two_factor();
+		$this->assertArrayNotHasKey( DeviceSwap::META, $this->meta[7] );
+
+		Actions\expectDone( 'axle_sessions_device_swap_offered' )->once();
+		try {
+			$swap->decide_after_two_factor( $user );
+			$this->fail( 'The browser should have been redirected.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertStringContainsString( 'action=axle_sessions_devices', $e->getMessage() );
+		}
+
+		$this->assertNull( $this->store->get( 7, $new ) );
+		$this->assertTrue( $this->meta[7][ DeviceSwap::META ]['second_step'] );
+	}
+
+	public function test_a_password_step_token_never_shows_or_ends_the_devices_of_an_account_with_a_second_step(): void {
+		$user  = $this->user( 7, 'alice' );
+		$this->policies( array( 'author' => array( 'max_sessions' => 1 ) ), array( 'limit_mode' => 'block' ) );
+		$phone = $this->session( 7, 'phone' );
+		$this->page_mocks();
+		Filters\expectApplied( 'axle_sessions_uses_two_factor' )->andReturn( true );
+		Actions\expectDone( 'axle_sessions_device_swapped' )->never();
+		Actions\expectDone( 'axle_sessions_session_revoked' )->never();
+
+		// Looking at the list.
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$this->use_token( $this->swap()->issue( $user, false, '' ) );
+		$this->assertSame( 'page:403', $this->run_page() );
+		$this->assertArrayNotHasKey( DeviceSwap::META, $this->meta[7] );
+
+		// Ending a device with a well-formed request: refused before anything changes.
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$token = $this->swap()->issue( $user, false, '' );
+		$this->use_token( $token, $this->store->handle( 7, $phone ) );
+		$this->assertSame( 'page:403', $this->run_page() );
+		$this->assertNotNull( $this->store->get( 7, $phone ) );
+		$this->assertArrayNotHasKey( DeviceSwap::META, $this->meta[7] );
+	}
+
+	public function test_after_the_second_step_ending_a_device_signs_in_without_asking_for_it_again(): void {
+		$user  = $this->user( 7, 'alice' );
+		$this->policies( array( 'author' => array( 'max_sessions' => 1 ) ), array( 'limit_mode' => 'block' ) );
+		$phone = $this->session( 7, 'phone' );
+		$this->page_mocks();
+		Filters\expectApplied( 'axle_sessions_uses_two_factor' )->andReturn( true );
+		Functions\expect( 'wp_set_auth_cookie' )->once()->with( 7, false );
+		Actions\expectDone( 'axle_sessions_device_swapped' )->once();
+		Actions\expectDone( 'wp_login' )->never();
+
+		$this->use_token( $this->swap()->issue( $user, false, '', true ), $this->store->handle( 7, $phone ) );
+		$this->assertSame( 'redirect:https://example.com/wp-admin/', $this->run_page() );
+		$this->assertNull( $this->store->get( 7, $phone ) );
+	}
+
+	public function test_an_account_without_a_second_step_keeps_working_with_a_password_step_token(): void {
+		$user  = $this->user( 7, 'alice' );
+		$this->policies( array( 'author' => array( 'max_sessions' => 1 ) ), array( 'limit_mode' => 'block' ) );
+		$phone = $this->session( 7, 'phone' );
+		$this->page_mocks();
+		Functions\expect( 'wp_set_auth_cookie' )->once()->with( 7, false );
+		Actions\expectDone( 'wp_login' )->once();
+
+		$this->use_token( $this->swap()->issue( $user, false, '' ), $this->store->handle( 7, $phone ) );
+		$this->assertSame( 'redirect:https://example.com/wp-admin/', $this->run_page() );
+		$this->assertNull( $this->store->get( 7, $phone ) );
+	}
+
+	/**
+	 * The WordPress functions the device list page touches. Every page it prints ends the test with "page:<status>".
+	 */
+	private function page_mocks(): void {
+		Functions\when( 'nocache_headers' )->justReturn( null );
+		Functions\when( 'get_transient' )->justReturn( 0 );
+		Functions\when( 'set_transient' )->justReturn( true );
+		Functions\when( 'wp_verify_nonce' )->justReturn( 1 );
+		Functions\when( 'wp_set_current_user' )->justReturn( null );
+		Functions\when( 'wp_login_url' )->justReturn( 'https://example.com/wp-login.php' );
+		Functions\when( 'admin_url' )->justReturn( 'https://example.com/wp-admin/' );
+		Functions\when( 'wp_parse_args' )->alias(
+			static function ( $args ) {
+				throw new \RuntimeException( 'page:' . ( $args['status'] ?? 200 ) );
+			}
+		);
+	}
+
+	/**
+	 * Puts a token in the request, and the form fields to end a device when a handle is given.
+	 *
+	 * @param string $token  Raw token.
+	 * @param string $handle Handle of the device to end.
+	 */
+	private function use_token( string $token, string $handle = '' ): void {
+		$_COOKIE[ DeviceSwap::cookie_name() ] = '7.' . $token;
+		$_POST                                = '' === $handle ? array() : array(
+			'axle_sessions_form'   => $this->swap()->form_token( $token ),
+			'axle_sessions_nonce'  => 'nonce',
+			'axle_sessions_handle' => $handle,
+		);
+	}
+
+	/**
+	 * Runs the page and returns where it stopped.
+	 *
+	 * @return string "page:<status>" or "redirect:<url>".
+	 */
+	private function run_page(): string {
+		try {
+			$this->swap()->page();
+		} catch ( \RuntimeException $e ) {
+			return $e->getMessage();
+		}
+
+		return 'nothing';
+	}
+
 	public function test_forgetting_removes_a_pending_token(): void {
 		$user = $this->user( 7, 'alice' );
 		$swap = $this->swap();

@@ -31,6 +31,8 @@ Idle sessions never count towards the limit. They are signed out first.
 
 **Refuse the new login** works on the login form (`wp_signon()`), so other plugins' login forms that use it are covered too. A login that skips it and calls `wp_set_auth_cookie()` directly, such as some social login plugins, cannot be refused before the session exists. In refuse mode that new session is ended right away instead, and `axle_sessions_login_blocked` fires.
 
+**Accounts with a second step** (Two Factor, or `axle_sessions_uses_two_factor`). The password step changes nothing: no session is signed out to make room, "Keep only the newest session" does not run, no new device email goes out and no history entry is written. The session that step makes is only marked as waiting, and Two Factor ends it before it asks for the code. All of it runs for the session Two Factor makes once the code was accepted. A waiting session that is used after all, because no second step took the login over, is handled on its first request.
+
 Password checks that create no session, such as XML-RPC and application passwords, are never refused.
 
 ## New device email
@@ -110,7 +112,7 @@ When **Over the limit** is "Refuse the new login", a person refused at the sign-
 How it stays safe:
 
 - Nothing is signed in while the list shows. The login's new session is removed and the login cookies are cleared first.
-- The decision is made on `wp_login` at priority 99 and on `two_factor_user_authenticated`. A login that a second-step plugin takes over never reaches it, so the list only appears after the second step. A wrong password never reaches it.
+- For an account without a second step, the decision is made on `wp_login` at priority 99. For an account with one, it is only made on `two_factor_user_authenticated`, after the code was accepted, and the token records that. A token made any other way never shows or ends the devices of such an account. A wrong password never reaches it.
 - What brings the person back to the page is a random token in an HttpOnly cookie, never in the address. Only a keyed hash is stored in the `axle_sessions_swap` user meta, with a hash of the browser's user agent, "Remember Me", the page to return to, and an expiry (10 minutes, `axle_sessions_device_swap_lifetime`, 1 to 30). One token per account.
 - Choosing a device needs the cookie and a form token derived from it. The token is deleted before anything else happens, so a replayed request does nothing. If the account is still over its limit after one device (the limit was lowered), a fresh token is issued for one more.
 - Only a session of the same account can be ended. A wrong, expired, used or other-browser token gets the same page (403), and more than 10 misses from one address in 15 minutes get a 429 (`axle_sessions_device_swap_attempts`).
@@ -141,7 +143,7 @@ Elevate and Agent Governance close their own doors from these:
 | `axle_sessions_device_swap_enabled` | `( bool $enabled, WP_User $user )` | Whether a refused login offers the device list. Default: the setting, and the rule that it is for Two Factor accounts and accounts that cannot manage options or promote users |
 | `axle_sessions_device_swap_lifetime` | `( int $seconds )` | How long the device list stays open. Default 600, 60 to 1800 |
 | `axle_sessions_device_swap_attempts` | `( int $attempts )` | Wrong tokens one address may try in 15 minutes. Default 10, at least 3 |
-| `axle_sessions_uses_two_factor` | `( bool $uses, WP_User $user )` | True for an account with a second step from a plugin other than Two Factor, so `wp_login` is not fired again after the device list |
+| `axle_sessions_uses_two_factor` | `( bool $uses, WP_User $user )` | True for an account with a second step from a plugin other than Two Factor. The limit, the new device email and the history then wait for a session made after that step, and `wp_login` is not fired again after the device list. The device list is only offered on Two Factor's `two_factor_user_authenticated`, so with another plugin a login over the limit in refuse mode is refused instead |
 
 ## WP-CLI for these features
 
@@ -179,7 +181,7 @@ Elevate and Agent Governance close their own doors from these:
 | `axle_sessions_list_per_page` | filter | `( int $per_page )`. Rows per page on Users > Sessions. Default 20 |
 | `axle_sessions_max_users_scanned` | filter | `( int $max )`. Signed-in users one listing reads at most. Default 10000 |
 | `axle_sessions_prune_batch` | filter | `( int $size )`. Users one run of the hourly clean-up looks at. Default 500 |
-| `axle_sessions_session_started` | action | `( WP_User $user, array $session )`. A user signed in and their new session was saved, after the limit was applied |
+| `axle_sessions_session_started` | action | `( WP_User $user, array $session )`. A user signed in and their new session was saved, after the limit was applied. For an account with a second step, only after that step |
 | `axle_sessions_session_revoked` | action | `( int $user_id, array $session, string $context )`. One session was signed out. `$context` is `profile`, `admin`, `bulk`, `cli` or `shared` (keep only the newest session) |
 | `axle_sessions_session_active` | action | `( int $user_id, array $session )`. "Last active" was saved for a session, at most once per interval |
 | `axle_sessions_shared_login_detected` | action | `( WP_User $user, array $sessions, array $evidence )`. An account looks shared, and the reasons involve a session not seen before. Each of `$sessions` has `handle`, `device`, `device_type`, `ip`, `country`, `login` and `last_seen`. Each of `$evidence` has `type` (`networks`, `countries`, `same_type` or `devices`), `count`, `limit`, `handles` and `time` |
