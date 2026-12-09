@@ -35,6 +35,13 @@ final class Sessions implements Service {
 	private Settings $settings;
 
 	/**
+	 * The session kept after a password change in this request, until core gives the browser its new cookie.
+	 *
+	 * @var array{user_id: int, verifier: string}|null
+	 */
+	private ?array $kept = null;
+
+	/**
 	 * Sets up the store.
 	 *
 	 * @param Settings $settings Saved settings.
@@ -117,8 +124,41 @@ final class Sessions implements Service {
 	 */
 	public function end_after_password_change( int $user_id, bool $keep_current ): int {
 		$keep = $keep_current && get_current_user_id() === $user_id ? $this->current_verifier() : '';
+		if ( '' !== $keep ) {
+			$this->kept = array(
+				'user_id'  => $user_id,
+				'verifier' => $keep,
+			);
+			// Before the session limit (10) counts the user's sessions for the new cookie.
+			add_action( 'set_logged_in_cookie', array( $this, 'drop_replaced_session' ), 5, 6 );
+		}
 
 		return $this->revoke_others( $user_id, $keep, 'password' );
+	}
+
+	/**
+	 * Core gave the browser a new login cookie after a password change: ends the kept session when the cookie is for another one.
+	 *
+	 * Since WordPress 6.9 the new cookie is for the same session. Before that, core made a new
+	 * session for it, so the one kept here no longer has a browser.
+	 *
+	 * @param string $cookie     Logged-in cookie value.
+	 * @param int    $expire     Cookie expiry.
+	 * @param int    $expiration Session expiry.
+	 * @param int    $user_id    User ID.
+	 * @param string $scheme     Cookie scheme.
+	 * @param string $token      Session token of the new cookie.
+	 */
+	public function drop_replaced_session( $cookie, $expire, $expiration, $user_id, $scheme = '', $token = '' ): void {
+		$kept = $this->kept;
+		if ( null === $kept || (int) $user_id !== $kept['user_id'] ) {
+			return;
+		}
+
+		$this->kept = null;
+		if ( '' !== (string) $token && self::verifier( (string) $token ) !== $kept['verifier'] ) {
+			$this->revoke( $kept['user_id'], $kept['verifier'], 'password' );
+		}
 	}
 
 	/**

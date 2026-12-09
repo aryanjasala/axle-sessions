@@ -104,6 +104,41 @@ final class PasswordChangeTest extends SessionTestCase {
 		$this->assertSame( 'signed_out', $this->history_states()['laptop'] );
 	}
 
+	public function test_before_wordpress_6_9_the_new_cookie_is_a_new_session_so_the_kept_one_ends(): void {
+		$this->current_user = 7;
+		$this->token        = 'laptop';
+		$this->fire( 'profile_update', 7, $this->new_password() );
+
+		// Core 6.6 to 6.8 makes a new session for the browser instead of reusing the old one.
+		$this->new_cookie( 'laptop-after-change' );
+
+		$this->assertSame( array(), $this->stored( 7 ), 'The new session is made by core after this, outside the test.' );
+		$this->assertSame( 'password', $this->history_states()['laptop'] );
+	}
+
+	public function test_from_wordpress_6_9_the_new_cookie_keeps_the_same_session(): void {
+		$this->current_user = 7;
+		$this->token        = 'laptop';
+		$this->fire( 'profile_update', 7, $this->new_password() );
+
+		$this->new_cookie( 'laptop' );
+		// Another cookie later in the same request, for someone else, changes nothing either.
+		$this->store->drop_replaced_session( '', 0, 0, 7, 'logged_in', 'other' );
+
+		$this->assertSame( array( $this->devices['laptop'] ), array_keys( $this->stored( 7 ) ) );
+		$this->assertSame( 'active', $this->history_states()['laptop'] );
+	}
+
+	/**
+	 * Runs what core's wp_set_auth_cookie() fires, with the token of the new cookie.
+	 *
+	 * @param string $token Token.
+	 */
+	private function new_cookie( string $token ): void {
+		$this->assertNotFalse( has_action( 'set_logged_in_cookie', array( $this->store, 'drop_replaced_session' ) ) );
+		$this->store->drop_replaced_session( 'cookie', time() + 3600, time() + 3600, 7, 'logged_in', $token );
+	}
+
 	public function test_an_administrator_changing_the_password_ends_every_session(): void {
 		$this->current_user = 1;
 		$this->token        = 'admin-browser';
