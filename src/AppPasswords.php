@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * Passwords are removed one by one through core's own delete call, so core's
  * `wp_delete_application_password` action fires for each, and other plugins
- * (Elevate, Agent Governance, audit logs) can listen to either that action or
+ * (Elevate, Axle Agent Approvals, audit logs) can listen to either that action or
  * this plugin's `axle_sessions_app_passwords_revoked`.
  */
 final class AppPasswords {
