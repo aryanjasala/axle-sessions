@@ -137,7 +137,7 @@ How it stays safe:
 
 ## Actions other plugins can listen to
 
-Elevate and Agent Governance close their own doors from these:
+Elevate and Axle Agent Approvals close their own doors from these:
 
 | Action | Arguments | When |
 | --- | --- | --- |
