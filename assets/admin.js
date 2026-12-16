@@ -10,14 +10,14 @@
 ( function () {
 	'use strict';
 
-	var data = window.axleSessionsAdmin || {};
-	var wp = window.wp || {};
-	var open = null;
+	const data = window.axleSessionsAdmin || {};
+	const wp = window.wp || {};
+	let open = null;
 
 	/**
 	 * Says something to screen readers.
 	 *
-	 * @param {string} text    Text to announce.
+	 * @param {string} text       Text to announce.
 	 * @param {string} politeness polite or assertive.
 	 */
 	function speak( text, politeness ) {
@@ -35,7 +35,7 @@
 		if ( ! open ) {
 			return;
 		}
-		var trigger = open.trigger;
+		const trigger = open.trigger;
 		open.box.parentNode.removeChild( open.box );
 		open = null;
 		if ( restore && trigger ) {
@@ -51,37 +51,37 @@
 	function ask( link ) {
 		close( false );
 
-		var title = link.getAttribute( 'data-axle-sessions-confirm-title' ) || data.title || '';
-		var message = link.getAttribute( 'data-axle-sessions-confirm' ) || '';
+		const title = link.getAttribute( 'data-axle-sessions-confirm-title' ) || data.title || '';
+		let message = link.getAttribute( 'data-axle-sessions-confirm' ) || '';
 		if ( wp.hooks && wp.hooks.applyFilters ) {
 			message = wp.hooks.applyFilters( 'axle_sessions.confirm_message', message, link );
 		}
 
-		var id = 'axle-sessions-confirm-' + Date.now();
-		var box = document.createElement( 'div' );
+		const id = 'axle-sessions-confirm-' + Date.now();
+		const box = document.createElement( 'div' );
 		box.className = 'axle-confirm axle-confirm--danger axle-sessions-confirm-box';
 		box.setAttribute( 'role', 'group' );
 		box.setAttribute( 'aria-labelledby', id );
 
-		var heading = document.createElement( 'p' );
+		const heading = document.createElement( 'p' );
 		heading.id = id;
 		heading.className = 'axle-confirm__title';
-		var strong = document.createElement( 'strong' );
+		const strong = document.createElement( 'strong' );
 		strong.textContent = title;
 		heading.appendChild( strong );
 
-		var body = document.createElement( 'p' );
+		const body = document.createElement( 'p' );
 		body.textContent = message;
 
-		var actions = document.createElement( 'p' );
+		const actions = document.createElement( 'p' );
 		actions.className = 'axle-actions';
 
-		var yes = document.createElement( 'a' );
+		const yes = document.createElement( 'a' );
 		yes.className = 'button axle-button--danger';
 		yes.href = link.href;
 		yes.textContent = link.getAttribute( 'data-axle-sessions-confirm-button' ) || data.confirm || '';
 
-		var no = document.createElement( 'button' );
+		const no = document.createElement( 'button' );
 		no.type = 'button';
 		no.className = 'button-link';
 		no.textContent = data.cancel || '';
@@ -101,9 +101,9 @@
 			}
 		} );
 
-		var anchor = link.closest( '.axle-scroll' ) || link.closest( 'table' ) || link.parentNode;
+		const anchor = link.closest( '.axle-scroll' ) || link.closest( 'table' ) || link.parentNode;
 		anchor.parentNode.insertBefore( box, anchor.nextSibling );
-		open = { box: box, trigger: link };
+		open = { box, trigger: link };
 		yes.focus();
 		speak( title + '. ' + message );
 		if ( wp.hooks && wp.hooks.doAction ) {
@@ -112,7 +112,7 @@
 	}
 
 	document.addEventListener( 'click', function ( event ) {
-		var link = event.target.closest ? event.target.closest( 'a[data-axle-sessions-confirm]' ) : null;
+		const link = event.target.closest ? event.target.closest( 'a[data-axle-sessions-confirm]' ) : null;
 		if ( ! link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || 0 !== event.button ) {
 			return;
 		}
@@ -124,14 +124,14 @@
 	 * Keeps the "Sign everyone out" button off until the words match. The server checks them too.
 	 */
 	function typedConfirm() {
-		var input = document.querySelector( '[data-axle-sessions-typed]' );
-		var button = document.querySelector( '[data-axle-sessions-typed-button]' );
+		const input = document.querySelector( '[data-axle-sessions-typed]' );
+		const button = document.querySelector( '[data-axle-sessions-typed-button]' );
 		if ( ! input || ! button ) {
 			return;
 		}
-		var word = input.getAttribute( 'data-axle-sessions-typed' );
-		var update = function () {
-			var match = input.value.trim() === word;
+		const word = input.getAttribute( 'data-axle-sessions-typed' );
+		const update = function () {
+			const match = input.value.trim() === word;
 			button.disabled = ! match;
 			button.setAttribute( 'aria-disabled', match ? 'false' : 'true' );
 		};
@@ -141,14 +141,14 @@
 
 	document.addEventListener( 'DOMContentLoaded', function () {
 		typedConfirm();
-		var notice = document.querySelector( '.axle-sessions-notice' );
+		const notice = document.querySelector( '.axle-sessions-notice' );
 		if ( notice ) {
 			speak( notice.textContent );
 		}
-		var progress = document.querySelector( '[data-axle-sessions-progress]' );
+		const progress = document.querySelector( '[data-axle-sessions-progress]' );
 		if ( progress ) {
 			speak( progress.getAttribute( 'data-axle-sessions-progress' ) );
-			var next = document.querySelector( '[data-axle-sessions-continue]' );
+			const next = document.querySelector( '[data-axle-sessions-continue]' );
 			if ( next ) {
 				window.setTimeout( function () {
 					window.location.assign( next.href );
