@@ -141,7 +141,7 @@ How it stays safe:
 
 Restore writes the item back into the account's own `_application_passwords` list, so the same secret works again. It does not call core's creation hooks, so no "Application Password Created" email goes out and no new "This wasn't me" link is made.
 
-A key created at or after the start of the reported session (or of the incident) may be the intruder's. It is flagged "Made after the report" and is never restored by "Restore all": it needs its own button, or `--include-flagged` on the command line. A key someone reported through the application password email is always flagged. The hourly clean-up removes entries after 7 days. Erasing a user's data removes theirs.
+A key created after the start of the reported session (or of the incident) may be the intruder's. It is flagged "Made after the report" and is never restored by "Restore all": it needs its own button, or `--include-flagged` on the command line. A key someone reported through the application password email is always flagged. The hourly clean-up removes entries after 7 days. Erasing a user's data removes theirs.
 
 ## What the reported session changed
 

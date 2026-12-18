@@ -140,7 +140,7 @@ final class AppPasswords {
 	 * @param int    $user_id User ID.
 	 * @param string $context not_me, incident, cli, or a caller's own.
 	 * @param int    $since   Only passwords created at or after this time. 0 revokes all.
-	 * @param int    $suspect Passwords created at or after this time may have been made by the intruder, so they are only put back one at a time. 0 for none.
+	 * @param int    $suspect Passwords created after this time may have been made by the intruder, so they are only put back one at a time. 0 for none.
 	 * @return array<int, array{uuid: string, name: string, created: int, last_used: int}> The passwords that were revoked.
 	 */
 	public static function revoke_for_user( int $user_id, string $context, int $since = 0, int $suspect = 0 ): array {
@@ -149,7 +149,7 @@ final class AppPasswords {
 			$raw = self::raw( $user_id, $row['uuid'] );
 			if ( true === \WP_Application_Passwords::delete_application_password( $user_id, $row['uuid'] ) ) {
 				$revoked[] = $row;
-				AppPasswordVault::keep( $user_id, $raw, $context, $suspect > 0 && $row['created'] >= $suspect );
+				AppPasswordVault::keep( $user_id, $raw, $context, $suspect > 0 && $row['created'] > $suspect );
 			}
 		}
 
