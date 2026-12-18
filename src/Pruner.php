@@ -86,6 +86,9 @@ final class Pruner implements Service {
 			$history = $this->history->prune( (int) get_site_option( History::CURSOR, 0 ), $this->batch_size() );
 			update_site_option( History::CURSOR, $history['done'] ? 0 : $history['last'] );
 		}
+
+		$vault = AppPasswordVault::prune( $this->sessions, (int) get_site_option( AppPasswordVault::CURSOR, 0 ), $this->batch_size() );
+		update_site_option( AppPasswordVault::CURSOR, $vault['done'] ? 0 : $vault['last'] );
 	}
 
 	/**
