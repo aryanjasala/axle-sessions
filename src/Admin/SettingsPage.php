@@ -8,6 +8,7 @@
 namespace AryanX\Axle\Sessions\Admin;
 
 use AryanX\Axle\Sessions\Access;
+use AryanX\Axle\Sessions\PolicyPreview;
 use AryanX\Axle\Sessions\Service;
 use AryanX\Axle\Sessions\Settings;
 use const AryanX\Axle\Sessions\PLUGIN_FILE;
@@ -24,6 +25,10 @@ final class SettingsPage implements Service {
 
 	private const ACTION = 'axle_sessions_settings';
 
+	private const PREVIEW_MORE = 'axle_sessions_preview_more';
+	private const PREVIEW_SAVE = 'axle_sessions_preview_save';
+	public const PREVIEW_META  = PolicyPreview::META;
+
 	/**
 	 * Saved settings.
 	 *
@@ -32,12 +37,21 @@ final class SettingsPage implements Service {
 	private Settings $settings;
 
 	/**
+	 * The dry run of a policy change.
+	 *
+	 * @var PolicyPreview|null
+	 */
+	private ?PolicyPreview $preview;
+
+	/**
 	 * Sets up the screen.
 	 *
-	 * @param Settings $settings Saved settings.
+	 * @param Settings           $settings Saved settings.
+	 * @param PolicyPreview|null $preview  The dry run of a policy change.
 	 */
-	public function __construct( Settings $settings ) {
+	public function __construct( Settings $settings, ?PolicyPreview $preview = null ) {
 		$this->settings = $settings;
+		$this->preview  = $preview;
 	}
 
 	/**
@@ -47,6 +61,8 @@ final class SettingsPage implements Service {
 		// The menu is built before the "not allowed" check for an unknown page, so redirect from there.
 		add_action( is_multisite() ? 'network_admin_menu' : 'admin_menu', array( $this, 'redirect_old_url' ), 999 );
 		add_action( 'admin_post_' . self::ACTION, array( $this, 'handle_form' ) );
+		add_action( 'admin_post_' . self::PREVIEW_MORE, array( $this, 'handle_preview_more' ) );
+		add_action( 'admin_post_' . self::PREVIEW_SAVE, array( $this, 'handle_preview_save' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( PLUGIN_FILE ), array( $this, 'add_settings_link' ) );
 		add_filter( 'network_admin_plugin_action_links_' . plugin_basename( PLUGIN_FILE ), array( $this, 'add_settings_link' ) );
 	}
@@ -127,7 +143,9 @@ final class SettingsPage implements Service {
 	 * Prints the Policies tab, inside the Sessions screen's wrap.
 	 */
 	public function render_panel(): void {
-		$settings = $this->settings->all();
+		$preview  = $this->stored_preview();
+		$shown    = null === $preview ? $this->settings : $this->settings->with( (array) $preview['changes'] );
+		$settings = $shown->all();
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only value set by our own redirect.
 		$saved = isset( $_GET['axle_sessions_saved'] );
 		?>
@@ -137,6 +155,12 @@ final class SettingsPage implements Service {
 			<?php if ( $saved ) : ?>
 				<div class="notice notice-success is-dismissible axle-sessions-notice"><p><?php esc_html_e( 'Settings saved.', 'axle-sessions' ); ?></p></div>
 			<?php endif; ?>
+
+			<?php
+			if ( null !== $preview ) {
+				$this->render_preview( $preview );
+			}
+			?>
 
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<?php wp_nonce_field( self::ACTION ); ?>
@@ -169,7 +193,7 @@ final class SettingsPage implements Service {
 					</thead>
 					<tbody>
 						<?php foreach ( wp_roles()->get_names() as $role => $name ) : ?>
-							<?php $policy = $this->settings->policy( (string) $role ); ?>
+							<?php $policy = $shown->policy( (string) $role ); ?>
 							<tr data-role="<?php echo esc_attr( $role ); ?>">
 								<th scope="row"><?php echo esc_html( translate_user_role( $name ) ); ?></th>
 								<?php foreach ( Settings::POLICY_DEFAULTS as $key => $default ) : ?>
@@ -182,7 +206,7 @@ final class SettingsPage implements Service {
 									<label class="screen-reader-text" for="<?php echo esc_attr( "axle-sessions-{$role}-shared" ); ?>"><?php echo esc_html( translate_user_role( $name ) . ': ' . __( 'Account looks shared', 'axle-sessions' ) ); ?></label>
 									<select id="<?php echo esc_attr( "axle-sessions-{$role}-shared" ); ?>" name="<?php echo esc_attr( "shared[{$role}]" ); ?>">
 										<?php foreach ( $this->shared_labels() as $mode => $label ) : ?>
-											<option value="<?php echo esc_attr( $mode ); ?>" <?php selected( $this->settings->shared_mode( (string) $role ), $mode ); ?>><?php echo esc_html( $label ); ?></option>
+											<option value="<?php echo esc_attr( $mode ); ?>" <?php selected( $shown->shared_mode( (string) $role ), $mode ); ?>><?php echo esc_html( $label ); ?></option>
 										<?php endforeach; ?>
 									</select>
 								</td>
@@ -258,7 +282,12 @@ final class SettingsPage implements Service {
 					</tr>
 				</table>
 				</section>
-				<?php submit_button( __( 'Save settings', 'axle-sessions' ) ); ?>
+				<p class="submit">
+					<?php submit_button( __( 'Save settings', 'axle-sessions' ), 'primary', 'submit', false ); ?>
+					<?php if ( null !== $this->preview ) : ?>
+						<button type="submit" name="axle_sessions_preview" value="1" class="button"><?php esc_html_e( 'Preview who this affects', 'axle-sessions' ); ?></button>
+					<?php endif; ?>
+				</p>
 			</form>
 		</div>
 		<?php
@@ -305,6 +334,31 @@ final class SettingsPage implements Service {
 
 		check_admin_referer( self::ACTION );
 
+		$changes = $this->changes_from_post();
+
+		if ( null !== $this->preview && isset( $_POST['axle_sessions_preview'] ) ) {
+			$state = $this->preview->run( $this->preview->start( $changes ) );
+			$this->store_preview( $state );
+			wp_safe_redirect( self::url( array( 'axle_sessions_preview' => 1 ) ) );
+			exit;
+		}
+
+		$this->settings->save( $changes );
+		delete_user_meta( get_current_user_id(), self::PREVIEW_META );
+
+		wp_safe_redirect( self::url( array( 'axle_sessions_saved' => 1 ) ) );
+		exit;
+	}
+
+	/**
+	 * The settings the form holds, cleaned the way they are saved.
+	 *
+	 * The caller checked the nonce and the capability.
+	 *
+	 * @return array
+	 */
+	private function changes_from_post(): array {
+		// phpcs:disable WordPress.Security.NonceVerification -- handle_form() and the preview handlers check the nonce first.
 		// Each value is cast to an integer and clamped in Settings::sanitize_policy().
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$submitted = isset( $_POST['policies'] ) && is_array( $_POST['policies'] ) ? wp_unslash( $_POST['policies'] ) : array();
@@ -329,22 +383,212 @@ final class SettingsPage implements Service {
 		$scope = isset( $_POST['not_me_scope'] ) ? sanitize_key( wp_unslash( $_POST['not_me_scope'] ) ) : 'all';
 		$scope = in_array( $scope, Settings::NOT_ME_SCOPES, true ) ? $scope : 'all';
 
-		$this->settings->save(
+		return array(
+			'policies'         => $policies,
+			'shared'           => $shared,
+			'limit_mode'       => in_array( $mode, Settings::LIMIT_MODES, true ) ? $mode : 'evict_oldest',
+			'device_swap'      => ! empty( $_POST['device_swap'] ),
+			'new_device_email' => ! empty( $_POST['new_device_email'] ),
+			'device_days'      => isset( $_POST['device_days'] ) ? max( 1, min( 365, absint( $_POST['device_days'] ) ) ) : 30,
+			'mask_ip'          => ! empty( $_POST['mask_ip'] ),
+			'not_me'           => ! empty( $_POST['not_me'] ),
+			'not_me_scope'     => $scope,
+			'history_days'     => isset( $_POST['history_days'] ) ? max( 0, min( 365, absint( $_POST['history_days'] ) ) ) : 90,
+		);
+		// phpcs:enable WordPress.Security.NonceVerification
+	}
+
+	/**
+	 * The preview this person started, while it is fresh.
+	 *
+	 * @return array|null The state, or null when there is none or it is over an hour old.
+	 */
+	private function stored_preview(): ?array {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only flag set by our own redirect.
+		if ( null === $this->preview || ! isset( $_GET['axle_sessions_preview'] ) ) {
+			return null;
+		}
+
+		$stored = get_user_meta( get_current_user_id(), self::PREVIEW_META, true );
+		if ( ! is_array( $stored ) || ! isset( $stored['state']['changes'] ) || (int) ( $stored['time'] ?? 0 ) < time() - HOUR_IN_SECONDS ) {
+			return null;
+		}
+
+		return (array) $stored['state'];
+	}
+
+	/**
+	 * Keeps the preview for this person, to carry on scanning or to save what it was about.
+	 *
+	 * @param array $state The preview state.
+	 */
+	private function store_preview( array $state ): void {
+		update_user_meta(
+			get_current_user_id(),
+			self::PREVIEW_META,
 			array(
-				'policies'         => $policies,
-				'shared'           => $shared,
-				'limit_mode'       => in_array( $mode, Settings::LIMIT_MODES, true ) ? $mode : 'evict_oldest',
-				'device_swap'      => ! empty( $_POST['device_swap'] ),
-				'new_device_email' => ! empty( $_POST['new_device_email'] ),
-				'device_days'      => isset( $_POST['device_days'] ) ? max( 1, min( 365, absint( $_POST['device_days'] ) ) ) : 30,
-				'mask_ip'          => ! empty( $_POST['mask_ip'] ),
-				'not_me'           => ! empty( $_POST['not_me'] ),
-				'not_me_scope'     => $scope,
-				'history_days'     => isset( $_POST['history_days'] ) ? max( 0, min( 365, absint( $_POST['history_days'] ) ) ) : 90,
+				'time'  => time(),
+				'state' => $state,
 			)
 		);
+	}
 
-		wp_safe_redirect( self::url( array( 'axle_sessions_saved' => 1 ) ) );
+	/**
+	 * Scans the next slice of users.
+	 */
+	public function handle_preview_more(): void {
+		check_admin_referer( self::PREVIEW_MORE );
+		if ( null === $this->preview || ! current_user_can( Access::settings_capability() ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to change these settings.', 'axle-sessions' ), 403 );
+		}
+
+		$stored = get_user_meta( get_current_user_id(), self::PREVIEW_META, true );
+		if ( is_array( $stored ) && isset( $stored['state']['changes'] ) ) {
+			$this->store_preview( $this->preview->run( (array) $stored['state'] ) );
+		}
+
+		wp_safe_redirect( self::url( array( 'axle_sessions_preview' => 1 ) ) );
 		exit;
+	}
+
+	/**
+	 * Saves the settings the preview was about.
+	 */
+	public function handle_preview_save(): void {
+		check_admin_referer( self::PREVIEW_SAVE );
+		if ( ! current_user_can( Access::settings_capability() ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to change these settings.', 'axle-sessions' ), 403 );
+		}
+
+		$stored = get_user_meta( get_current_user_id(), self::PREVIEW_META, true );
+		$args   = array();
+		if ( is_array( $stored ) && isset( $stored['state']['changes'] ) && is_array( $stored['state']['changes'] ) ) {
+			$this->settings->save( $stored['state']['changes'] );
+			$args = array( 'axle_sessions_saved' => 1 );
+		}
+		delete_user_meta( get_current_user_id(), self::PREVIEW_META );
+
+		wp_safe_redirect( self::url( $args ) );
+		exit;
+	}
+
+	/**
+	 * Prints what the policies in the form would do.
+	 *
+	 * @param array $state The preview state.
+	 */
+	private function render_preview( array $state ): void {
+		$more = ! empty( $state['done'] ) ? '' : '1';
+		?>
+		<section class="axle-card axle-sessions-preview" aria-labelledby="axle-sessions-preview-title">
+			<h2 class="axle-card__title" id="axle-sessions-preview-title"><?php esc_html_e( 'What these policies would do', 'axle-sessions' ); ?></h2>
+			<div role="status">
+				<p>
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: 1: number of sessions that would be signed out for being idle, 2: number of people with them. */
+							_n( '%1$s session would be signed out right away for being idle, belonging to %2$s person.', '%1$s sessions would be signed out right away for being idle, belonging to %2$s people.', (int) $state['idle'], 'axle-sessions' ),
+							number_format_i18n( (int) $state['idle'] ),
+							number_format_i18n( (int) $state['idle_by'] )
+						)
+					);
+					?>
+				</p>
+				<p>
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: 1: number of people who lose their oldest session at their next sign-in, 2: number of people who are refused at their next sign-in, 3: how many of those have no device list. */
+							__( 'At their next sign-in, %1$s would lose their oldest session and %2$s would be refused (%3$s of them without a device list to sign out another device).', 'axle-sessions' ),
+							number_format_i18n( (int) $state['evicted'] ),
+							number_format_i18n( (int) $state['refused'] ),
+							number_format_i18n( (int) $state['no_way'] )
+						)
+					);
+					?>
+				</p>
+				<p class="description">
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: 1: number of people looked at, 2: number of sessions looked at. */
+							_n( 'Looked at %1$s signed-in person (%2$s sessions). Nothing was changed.', 'Looked at %1$s signed-in people (%2$s sessions). Nothing was changed.', (int) $state['scanned'], 'axle-sessions' ),
+							number_format_i18n( (int) $state['scanned'] ),
+							number_format_i18n( (int) $state['sessions'] )
+						)
+					);
+					if ( '' !== $more ) {
+						echo ' ' . esc_html__( 'Not every signed-in person was looked at yet.', 'axle-sessions' );
+					}
+					?>
+				</p>
+			</div>
+
+			<?php if ( $state['rows'] ) : ?>
+				<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'People affected', 'axle-sessions' ); ?>">
+					<table class="widefat striped axle-sessions-preview-table">
+						<thead>
+							<tr>
+								<th scope="col"><?php esc_html_e( 'User', 'axle-sessions' ); ?></th>
+								<th scope="col"><?php esc_html_e( 'Signed out now (idle)', 'axle-sessions' ); ?></th>
+								<th scope="col"><?php esc_html_e( 'At the next sign-in', 'axle-sessions' ); ?></th>
+							</tr>
+						</thead>
+						<tbody>
+							<?php foreach ( (array) $state['rows'] as $row ) : ?>
+								<tr>
+									<th scope="row"><?php echo esc_html( (string) $row['login'] ); ?></th>
+									<td data-colname="<?php esc_attr_e( 'Signed out now (idle)', 'axle-sessions' ); ?>"><?php echo esc_html( number_format_i18n( (int) $row['ends'] ) ); ?></td>
+									<td data-colname="<?php esc_attr_e( 'At the next sign-in', 'axle-sessions' ); ?>">
+										<?php
+										if ( $row['refused'] ) {
+											echo esc_html( $row['no_way'] ? __( 'Refused, and no device list to get in', 'axle-sessions' ) : __( 'Refused, can sign out another device', 'axle-sessions' ) );
+										} elseif ( $row['evict'] ) {
+											esc_html_e( 'Oldest session signed out', 'axle-sessions' );
+										} else {
+											echo '<span class="axle-muted">' . esc_html__( 'Nothing', 'axle-sessions' ) . '</span>';
+										}
+										?>
+									</td>
+								</tr>
+							<?php endforeach; ?>
+						</tbody>
+					</table>
+				</div>
+				<?php if ( (int) $state['more'] > 0 ) : ?>
+					<p class="description">
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: %s: number of people not listed. */
+								_n( 'and %s more person.', 'and %s more people.', (int) $state['more'], 'axle-sessions' ),
+								number_format_i18n( (int) $state['more'] )
+							)
+						);
+						?>
+					</p>
+				<?php endif; ?>
+			<?php else : ?>
+				<p class="axle-muted"><?php esc_html_e( 'No one looked at so far would be affected.', 'axle-sessions' ); ?></p>
+			<?php endif; ?>
+
+			<p class="description"><?php esc_html_e( 'The form below holds the policies you previewed. Change them and preview again, or save them as they are.', 'axle-sessions' ); ?></p>
+			<div class="axle-sessions-preview-actions">
+				<?php if ( '' !== $more ) : ?>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+						<?php wp_nonce_field( self::PREVIEW_MORE ); ?>
+						<input type="hidden" name="action" value="<?php echo esc_attr( self::PREVIEW_MORE ); ?>">
+						<button type="submit" class="button"><?php esc_html_e( 'Keep scanning', 'axle-sessions' ); ?></button>
+					</form>
+				<?php endif; ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+					<?php wp_nonce_field( self::PREVIEW_SAVE ); ?>
+					<input type="hidden" name="action" value="<?php echo esc_attr( self::PREVIEW_SAVE ); ?>">
+					<button type="submit" class="button button-primary"><?php esc_html_e( 'Save anyway', 'axle-sessions' ); ?></button>
+				</form>
+			</div>
+		</section>
+		<?php
 	}
 }

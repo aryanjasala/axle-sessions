@@ -226,3 +226,41 @@
 .axle-sessions-page .axle-sessions-report-table td a {
 	text-decoration: underline;
 }
+
+/* Policy preview and Undo cards. */
+.axle-sessions-page .axle-sessions-preview-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-block-start: 12px;
+}
+
+.axle-sessions-page .axle-sessions-preview-actions form {
+	margin: 0;
+}
+
+.axle-sessions-page .axle-sessions-changes {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.axle-sessions-page .axle-sessions-changes li {
+	margin: 0 0 8px;
+}
+
+.axle-sessions-page .axle-sessions-changes form {
+	display: inline;
+}
+
+.axle-sessions-page .axle-sessions-putback dl {
+	margin: 0 0 12px;
+}
+
+.axle-sessions-page .axle-sessions-putback dt {
+	font-weight: 600;
+}
+
+.axle-sessions-page .axle-sessions-putback dd {
+	margin: 0 0 8px;
+}
