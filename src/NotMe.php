@@ -394,7 +394,7 @@ final class NotMe implements Service {
 		// The new password ends every other session too, even one in the browser this was pressed in.
 		$this->sessions->end_after_password_change( $user->ID, false );
 
-		$keys    = $this->revoke_app_passwords( $user->ID );
+		$keys    = $this->revoke_app_passwords( $user->ID, (int) ( $link['login'] ?? 0 ) );
 		$sent_to = isset( $link['email'] ) && is_string( $link['email'] ) ? $link['email'] : '';
 		$changed = '' !== $sent_to && 0 !== strcasecmp( $sent_to, (string) $user->user_email );
 		$reset   = ! $changed && $this->send_reset_email( $user, $keys );
@@ -409,6 +409,7 @@ final class NotMe implements Service {
 			'reset'         => $reset,
 			'email_changed' => $changed,
 			'app_passwords' => $keys,
+			'handle'        => (string) ( $link['handle'] ?? '' ),
 		);
 		$this->log( $report );
 
@@ -469,6 +470,7 @@ final class NotMe implements Service {
 			'via'           => (string) ( $link['via'] ?? 'other' ),
 			'by'            => (int) ( $link['by'] ?? 0 ),
 			'added'         => (int) ( $link['login'] ?? 0 ),
+			'handle'        => (string) ( $link['handle'] ?? '' ),
 		);
 		$this->log( $report );
 
@@ -519,9 +521,10 @@ final class NotMe implements Service {
 	 * after signing in again.
 	 *
 	 * @param int $user_id User ID.
+	 * @param int $since   Keys made at or after this time (when the reported session started) may be the intruder's.
 	 * @return array[] The revoked passwords, each with name, created and last_used (uuid is dropped).
 	 */
-	private function revoke_app_passwords( int $user_id ): array {
+	private function revoke_app_passwords( int $user_id, int $since = 0 ): array {
 		/**
 		 * Filters whether "This wasn't me" also revokes the account's application passwords.
 		 *
@@ -542,7 +545,7 @@ final class NotMe implements Service {
 					'last_used' => $row['last_used'],
 				);
 			},
-			AppPasswords::revoke_for_user( $user_id, 'not_me' )
+			AppPasswords::revoke_for_user( $user_id, 'not_me', 0, $since )
 		);
 	}
 

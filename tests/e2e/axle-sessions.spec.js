@@ -119,6 +119,8 @@ test.describe( 'Axle Sessions', () => {
 				delete_user_meta( $user->ID, 'axle_sessions_not_me' );
 				delete_user_meta( $user->ID, 'axle_sessions_swap' );
 				delete_user_meta( $user->ID, '_application_passwords' );
+				delete_user_meta( $user->ID, 'axle_sessions_app_vault' );
+				delete_user_meta( $user->ID, 'axle_sessions_journal' );
 			}
 			delete_option( 'axle_sessions_not_me_events' ); delete_option( 'axle_sessions_incidents' );
 			delete_user_meta( 1, 'axle_sessions_hide_steps' );
@@ -1434,5 +1436,141 @@ test.describe( 'Axle Sessions', () => {
 		// The explanation and the button sit inside the white box, not loose on the grey page.
 		await expect( tab.locator( '.axle-guest-box' ).getByRole( 'button', { name: 'This wasn\'t me, secure the account' } ) ).toBeVisible();
 		await expect( tab.locator( '.axle-guest-box' ) ).toContainText( 'If it was you, close this page' );
+	} );
+	test( 'a key revoked by Sign everyone out can be restored with the same secret, from the screen', async ( { page } ) => {
+		const key = await appPasswordClient( 'alice', 'Payment webhook' );
+		try {
+			expect( ( await key.call( 'GET', '/wp/v2/users/me' ) ).status ).toBe( 200 );
+
+			wp( 'axle-sessions', 'sign-out-everyone', '--keep-user=admin', '--yes' );
+			expect( ( await key.call( 'GET', '/wp/v2/users/me' ) ).status ).toBe( 401 );
+			expect( JSON.parse( wp( 'axle-sessions', 'revoked-keys', '--for=alice', '--format=json' ) ) ).toMatchObject( [ { name: 'Payment webhook', flagged: 'no' } ] );
+
+			await page.goto( SESSIONS );
+			const card = page.locator( '.axle-sessions-keys' );
+			await expect( card ).toContainText( 'Revoked application passwords you can restore' );
+			await expect( card ).toContainText( 'Payment webhook' );
+			await card.getByRole( 'button', { name: /^Restore Payment webhook/ } ).click();
+			await expect( page.locator( '.axle-sessions-notice' ) ).toContainText( '1 application password is back' );
+
+			// The same secret works again, and core sent no new "Application Password Created" email.
+			expect( ( await key.call( 'GET', '/wp/v2/users/me' ) ).status ).toBe( 200 );
+			expect( mail().filter( ( sent ) => /Application Password Created/.test( sent.subject ) ) ).toHaveLength( 0 );
+			await expect( page.locator( '.axle-sessions-keys' ) ).toHaveCount( 0 );
+		} finally {
+			await key.dispose();
+		}
+	} );
+
+	test( 'a key past its restore time is gone', async () => {
+		const key = await appPasswordClient( 'alice', 'Old key' );
+		try {
+			wp( 'axle-sessions', 'sign-out-everyone', '--keep-user=admin', '--yes' );
+			wpEval( `$id = ${ id( 'alice' ) }; $v = get_user_meta( $id, 'axle_sessions_app_vault', true ); foreach ( $v as $k => $e ) { $v[ $k ]['revoked'] = time() - 8 * DAY_IN_SECONDS; } update_user_meta( $id, 'axle_sessions_app_vault', $v );` );
+
+			expect( JSON.parse( wp( 'axle-sessions', 'revoked-keys', '--for=alice', '--format=json' ) ) ).toEqual( [] );
+			expect( ( await key.call( 'GET', '/wp/v2/users/me' ) ).status ).toBe( 401 );
+		} finally {
+			await key.dispose();
+		}
+	} );
+
+	test( 'Preview who this affects shows the people a policy would refuse, saves nothing, and Save anyway saves it', async ( { page, browser } ) => {
+		await open( browser, 'alice', IPHONE );
+		await open( browser, 'alice', FIREFOX, '198.51.100.30' );
+
+		await page.goto( SESSIONS + '&tab=policies' );
+		await page.getByLabel( 'Author: Sessions at once' ).fill( '1' );
+		await page.getByLabel( 'Refuse the new login' ).check();
+		await page.getByRole( 'button', { name: 'Preview who this affects' } ).click();
+
+		const card = page.locator( '.axle-sessions-preview' );
+		await expect( card ).toContainText( 'What these policies would do' );
+		await expect( card.locator( 'tbody' ) ).toContainText( 'alice' );
+		await expect( card.locator( 'tbody' ) ).toContainText( 'Refused' );
+		// The form still shows what was typed, and nothing was saved yet.
+		await expect( page.getByLabel( 'Author: Sessions at once' ) ).toHaveValue( '1' );
+		expect( wpEval( "echo false === get_site_option( 'axle_sessions_settings', false ) ? 'none' : 'saved';" ) ).toBe( 'none' );
+		expect( sessions( 'alice' ) ).toHaveLength( 2 );
+
+		await card.getByRole( 'button', { name: 'Save anyway' } ).click();
+		await expect( page.locator( '.axle-sessions-notice' ) ).toContainText( 'Settings saved.' );
+		expect( JSON.parse( wp( 'axle-sessions', 'policies', '--format=json' ) ).find( ( row ) => 'author' === row.role ).max_sessions ).toBe( 1 );
+	} );
+
+	test( 'Preview from WP-CLI reports idle sessions a stricter timeout would end, without ending them', async ( { browser } ) => {
+		await open( browser, 'alice', IPHONE );
+		wpEval( `$id = ${ id( 'alice' ) }; $all = get_user_meta( $id, 'session_tokens', true );
+			foreach ( $all as $k => $s ) { $all[ $k ]['last_seen'] = time() - 3 * HOUR_IN_SECONDS; } update_user_meta( $id, 'session_tokens', $all );` );
+
+		const out = wp( 'axle-sessions', 'policy-preview', '--role=author', '--idle-minutes=30' );
+		expect( out ).toContain( 'alice' );
+		expect( out ).toMatch( /1 idle session\(s\) would end/ );
+		expect( sessions( 'alice' ) ).toHaveLength( 1 );
+	} );
+
+	test( 'a reported session lists what it changed, and Put back shows a preview before it restores the email address', async ( { page, browser } ) => {
+		wp( 'axle-sessions', 'settings', '--new-device-email=on' );
+		await open( browser, 'alice', CHROME );
+		const phone = await open( browser, 'alice', IPHONE, '198.51.100.20' );
+
+		// Someone in the second session changes the account's email address through the REST API.
+		await phone.page.goto( '/wp-admin/profile.php' );
+		await phone.page.evaluate(
+			( userId ) => new Promise( ( resolve, reject ) => window.wp.apiRequest( { path: `/wp/v2/users/${ userId }`, method: 'POST', data: { email: 'intruder@example.net' } } ).done( resolve ).fail( reject ) ),
+			id( 'alice' )
+		);
+		expect( wp( 'user', 'get', 'alice', '--field=user_email' ) ).toBe( 'intruder@example.net' );
+
+		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		contexts.push( visitor );
+		const tab = await visitor.newPage();
+		await tab.goto( notMeLink() );
+		await tab.getByRole( 'button', { name: 'This wasn\'t me, secure the account' } ).click();
+		await expect( tab.locator( '#login' ) ).toContainText( 'Done' );
+
+		const changes = JSON.parse( wp( 'axle-sessions', 'changes', 'alice', '--format=json' ) );
+		expect( changes ).toHaveLength( 1 );
+		expect( changes[ 0 ].change ).toContain( 'from alice@example.com to intruder@example.net' );
+
+		await page.goto( SESSIONS );
+		const report = page.locator( '.axle-sessions-report-table' );
+		await expect( report ).toContainText( 'to intruder@example.net' );
+		await report.getByRole( 'link', { name: /Review and put back/ } ).click();
+
+		// The preview says what will happen. Nothing changed yet.
+		const box = page.locator( '.axle-sessions-putback' );
+		await expect( box ).toContainText( 'The email address of alice goes back to alice@example.com.' );
+		expect( wp( 'user', 'get', 'alice', '--field=user_email' ) ).toBe( 'intruder@example.net' );
+		await box.getByRole( 'button', { name: 'Put back' } ).click();
+		await expect( page.locator( '.axle-sessions-notice' ) ).toContainText( 'Put back.' );
+		expect( wp( 'user', 'get', 'alice', '--field=user_email' ) ).toBe( 'alice@example.com' );
+		await expect( page.locator( '.axle-sessions-report-table' ) ).toContainText( 'Put back' );
+	} );
+
+	test( 'Put back leaves a change alone when it changed again since', async ( { page, browser } ) => {
+		wp( 'axle-sessions', 'settings', '--new-device-email=on' );
+		await open( browser, 'alice', CHROME );
+		const phone = await open( browser, 'alice', IPHONE, '198.51.100.20' );
+		await phone.page.goto( '/wp-admin/profile.php' );
+		await phone.page.evaluate(
+			( userId ) => new Promise( ( resolve, reject ) => window.wp.apiRequest( { path: `/wp/v2/users/${ userId }`, method: 'POST', data: { email: 'intruder@example.net' } } ).done( resolve ).fail( reject ) ),
+			id( 'alice' )
+		);
+		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		contexts.push( visitor );
+		const tab = await visitor.newPage();
+		await tab.goto( notMeLink() );
+		await tab.getByRole( 'button', { name: 'This wasn\'t me, secure the account' } ).click();
+		await expect( tab.locator( '#login' ) ).toContainText( 'Done' );
+
+		// The owner already chose another address.
+		wp( 'user', 'update', 'alice', '--user_email=alice-new@example.com' );
+
+		await page.goto( SESSIONS );
+		await page.locator( '.axle-sessions-report-table' ).getByRole( 'link', { name: /Review and put back/ } ).click();
+		await expect( page.locator( '.axle-sessions-putback' ) ).toContainText( 'It has changed again since, so it is left alone.' );
+		await expect( page.locator( '.axle-sessions-putback' ).getByRole( 'button', { name: 'Put back' } ) ).toHaveCount( 0 );
+		expect( wp( 'user', 'get', 'alice', '--field=user_email' ) ).toBe( 'alice-new@example.com' );
 	} );
 } );

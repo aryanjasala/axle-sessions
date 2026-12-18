@@ -50,6 +50,9 @@ WordPress already records every login: the browser, the IP address, when it star
 - Application passwords too: "This wasn't me" and "Sign everyone out" also revoke application passwords, so a key made in a hijacked session stops working. The incident form shows the count first
 - Let me in by ending the other device: a login refused over the limit shows the person's other devices after the password (and Two Factor) check, and lets them end one and sign in without typing the password again
 - One screen: the policies are the Policies tab on Users > Sessions, and the old Settings address redirects there
+- **Undo for revoked application passwords**: a key revoked by "This wasn't me" or "Sign everyone out" can be restored for 7 days with the same secret, one at a time or all at once. A key made after a reported sign-in started is only restored on its own
+- **What the reported session changed**: each report lists the security changes that browser session made (an email address, a role, a new account, a new application password, a plugin turned on, Two Factor, and a few site settings), each with Put back and a preview first
+- **See whom a policy affects before you save**: Preview who this affects shows whose idle sessions would end, who would lose a session or be refused at the next sign-in, and who would have no device list, in batches, with Save anyway
 
 ## Install
 

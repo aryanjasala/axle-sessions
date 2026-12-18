@@ -98,6 +98,25 @@ final class SessionsPage implements Service {
 	}
 
 	/**
+	 * The Undo cards and their handlers.
+	 *
+	 * @var Undo|null
+	 */
+	private ?Undo $undo = null;
+
+	/**
+	 * Adds the Undo cards to the screen.
+	 *
+	 * @param Undo $undo The Undo cards.
+	 * @return SessionsPage
+	 */
+	public function with_undo( Undo $undo ): SessionsPage {
+		$this->undo = $undo;
+
+		return $this;
+	}
+
+	/**
 	 * Adds the menu entry.
 	 */
 	public function register(): void {
@@ -700,8 +719,19 @@ final class SessionsPage implements Service {
 			<?php if ( ! $this->sessions->is_supported() ) : ?>
 				<div class="notice notice-warning inline"><p><?php esc_html_e( 'Another plugin stores sessions outside WordPress user data, so Axle Sessions cannot list or end them.', 'axle-sessions' ); ?></p></div>
 			<?php endif; ?>
+			<?php
+			if ( null !== $this->undo ) {
+				$this->undo->render_notice();
+				$this->undo->render_put_back_preview();
+			}
+			?>
 			<?php $this->render_steps(); ?>
 			<?php $this->render_reports(); ?>
+			<?php
+			if ( null !== $this->undo ) {
+				$this->undo->render_keys();
+			}
+			?>
 
 			<p class="axle-sessions-summary axle-muted">
 				<?php
@@ -841,6 +871,9 @@ final class SessionsPage implements Service {
 							<th scope="col"><?php esc_html_e( 'Reported', 'axle-sessions' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Sessions signed out', 'axle-sessions' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Application passwords revoked', 'axle-sessions' ); ?></th>
+							<?php if ( null !== $this->undo ) : ?>
+								<th scope="col"><?php esc_html_e( 'Changes that session made', 'axle-sessions' ); ?></th>
+							<?php endif; ?>
 						</tr>
 					</thead>
 					<tbody>
@@ -861,6 +894,9 @@ final class SessionsPage implements Service {
 								<td data-colname="<?php esc_attr_e( 'Reported', 'axle-sessions' ); ?>"><?php echo wp_kses( AxleUi::relative_time( (int) $event['time'] ), Display::ALLOWED ); ?></td>
 								<td data-colname="<?php esc_attr_e( 'Sessions signed out', 'axle-sessions' ); ?>"><?php echo esc_html( number_format_i18n( (int) $event['ended'] ) ); ?></td>
 								<td data-colname="<?php esc_attr_e( 'Application passwords revoked', 'axle-sessions' ); ?>"><?php echo '' !== NotMe::app_password_names( $event ) ? esc_html( NotMe::app_password_names( $event ) ) : '<span class="axle-muted">' . esc_html__( 'None', 'axle-sessions' ) . '</span>'; ?></td>
+								<?php if ( null !== $this->undo ) : ?>
+									<td data-colname="<?php esc_attr_e( 'Changes that session made', 'axle-sessions' ); ?>"><?php $this->undo->render_changes( $event ); ?></td>
+								<?php endif; ?>
 							</tr>
 						<?php endforeach; ?>
 					</tbody>
