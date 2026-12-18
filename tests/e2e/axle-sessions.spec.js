@@ -1450,12 +1450,13 @@ test.describe( 'Axle Sessions', () => {
 			const card = page.locator( '.axle-sessions-keys' );
 			await expect( card ).toContainText( 'Revoked application passwords you can restore' );
 			await expect( card ).toContainText( 'Payment webhook' );
+			const mailBefore = mail().length;
 			await card.getByRole( 'button', { name: /^Restore Payment webhook/ } ).click();
 			await expect( page.locator( '.axle-sessions-notice' ) ).toContainText( '1 application password is back' );
 
 			// The same secret works again, and core sent no new "Application Password Created" email.
 			expect( ( await key.call( 'GET', '/wp/v2/users/me' ) ).status ).toBe( 200 );
-			expect( mail().filter( ( sent ) => /Application Password Created/.test( sent.subject ) ) ).toHaveLength( 0 );
+			expect( mail() ).toHaveLength( mailBefore );
 			await expect( page.locator( '.axle-sessions-keys' ) ).toHaveCount( 0 );
 		} finally {
 			await key.dispose();
