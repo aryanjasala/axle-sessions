@@ -217,7 +217,7 @@
       "url": "/wp-admin/users.php?page=user-sessions&user_id={maria}",
       "steps": [
         {
-          "evaluate": "document.querySelector( '.row-actions .delete a' ).click()"
+          "evaluate": "document.querySelector( '.row-actions .sign_out_everywhere a' ).click()"
         },
         {
           "waitFor": ".axle-sessions-confirm"
@@ -837,6 +837,48 @@
         [
           "eval",
           "global $wpdb; $wpdb->query( \"DELETE FROM $wpdb->options WHERE option_name LIKE '%axle_sessions_nm_%'\" );"
+        ]
+      ]
+    },
+    {
+      "name": "Users > Sessions with revoked application passwords to restore",
+      "setup": [
+        [
+          "eval",
+          "update_user_meta( 1, 'axle_sessions_app_vault', array( 'u-a' => array( 'item' => array( 'uuid' => 'u-a', 'app_id' => '', 'name' => 'Payment webhook', 'password' => 'x', 'created' => time() - 86400, 'last_used' => time() - 3600, 'last_ip' => '203.0.113.5' ), 'revoked' => time() - 600, 'context' => 'incident', 'suspect' => false ), 'u-b' => array( 'item' => array( 'uuid' => 'u-b', 'app_id' => '', 'name' => 'Added in the reported session', 'password' => 'y', 'created' => time() - 900, 'last_used' => null, 'last_ip' => null ), 'revoked' => time() - 600, 'context' => 'not_me', 'suspect' => true ) ) );"
+        ]
+      ],
+      "url": "/wp-admin/users.php?page=user-sessions",
+      "steps": [
+        {
+          "waitFor": ".axle-sessions-keys"
+        }
+      ],
+      "cleanup": [
+        [
+          "eval",
+          "delete_user_meta( 1, 'axle_sessions_app_vault' );"
+        ]
+      ]
+    },
+    {
+      "name": "Settings > Policies with a preview of who a policy affects",
+      "setup": [
+        [
+          "eval",
+          "update_user_meta( 1, 'axle_sessions_preview', array( 'time' => time(), 'state' => array( 'changes' => array( 'limit_mode' => 'block' ), 'after' => 0, 'scanned' => 3, 'sessions' => 4, 'idle' => 1, 'idle_by' => 1, 'evicted' => 1, 'refused' => 1, 'no_way' => 1, 'rows' => array( array( 'user' => 5, 'login' => 'maria', 'roles' => array( 'editor' ), 'ends' => 1, 'evict' => false, 'refused' => true, 'no_way' => true, 'max' => 1 ) ), 'more' => 0, 'started' => time(), 'done' => false ) ) );"
+        ]
+      ],
+      "url": "/wp-admin/users.php?page=user-sessions&tab=policies&axle_sessions_preview=1",
+      "steps": [
+        {
+          "waitFor": ".axle-sessions-preview"
+        }
+      ],
+      "cleanup": [
+        [
+          "eval",
+          "delete_user_meta( 1, 'axle_sessions_preview' );"
         ]
       ]
     }

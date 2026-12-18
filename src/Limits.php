@@ -19,8 +19,19 @@ defined( 'ABSPATH' ) || exit;
  *   until the user is back at the limit.
  *
  * Idle sessions never count towards the limit; they are signed out first.
+ *
+ * An account with a second step (Two Factor) is only signed in once that step is
+ * done. Until then nothing is applied or announced: the session the password step
+ * makes is only marked as waiting. Two Factor ends it and makes a new one after the
+ * code, which is handled as a normal login. A waiting session that is still used
+ * later (no second step took over) is handled on its first request.
  */
 final class Limits implements Service {
+
+	/**
+	 * Session key that marks a session made at the password step of an account with a second step.
+	 */
+	public const WAITING = 'axle_sessions_waiting';
 
 	/**
 	 * Saved settings.
@@ -73,6 +84,7 @@ final class Limits implements Service {
 		add_filter( 'authenticate', array( $this, 'block_over_limit' ), 100 );
 		add_action( 'set_logged_in_cookie', array( $this, 'after_login' ), 10, 6 );
 		add_filter( 'auth_cookie_expiration', array( $this, 'lifetime' ), 20, 3 );
+		add_action( 'init', array( $this, 'resume_waiting' ), 1 );
 	}
 
 	/**
@@ -164,6 +176,8 @@ final class Limits implements Service {
 	/**
 	 * After a login: shortens the IP when asked to, applies the limit, and announces the session.
 	 *
+	 * At the password step of an account with a second step, the session is only marked as waiting.
+	 *
 	 * @param string $cookie     Logged-in cookie value.
 	 * @param int    $expire     Cookie expiry.
 	 * @param int    $expiration Session expiry.
@@ -186,17 +200,64 @@ final class Limits implements Service {
 
 		$ip     = isset( $session['ip'] ) && is_string( $session['ip'] ) ? $session['ip'] : '';
 		$stored = $this->sessions->storable_ip( $ip, $user->ID );
+
+		// The password step of an account with a second step: nothing is signed out or announced until that step is done.
+		if ( $this->signing_on && DeviceSwap::uses_two_factor( $user ) ) {
+			$session['ip']            = $stored;
+			$session[ self::WAITING ] = 1;
+			$this->sessions->update( $user->ID, $verifier, $session );
+			return;
+		}
+
 		if ( $stored !== $ip ) {
 			$session['ip'] = $stored;
 			$this->sessions->update( $user->ID, $verifier, $session );
 		}
 
+		$this->start( $user, $verifier, $session );
+	}
+
+	/**
+	 * A session that waited for a second step is used on a request: the login went through, so it is handled now.
+	 */
+	public function resume_waiting(): void {
+		$user_id = get_current_user_id();
+		if ( ! $user_id || ! $this->sessions->is_supported() ) {
+			return;
+		}
+
+		$verifier = $this->sessions->current_verifier();
+		$session  = '' === $verifier ? null : $this->sessions->get( $user_id, $verifier );
+		if ( null === $session || empty( $session[ self::WAITING ] ) ) {
+			return;
+		}
+
+		$user = get_userdata( $user_id );
+		if ( ! $user ) {
+			return;
+		}
+
+		unset( $session[ self::WAITING ] );
+		$this->sessions->update( $user_id, $verifier, $session );
+		$this->start( $user, $verifier, $session );
+	}
+
+	/**
+	 * Applies the limit to a new session and, when it survives, announces it.
+	 *
+	 * @param \WP_User $user     The user.
+	 * @param string   $verifier The new session.
+	 * @param array    $session  The new session's data.
+	 */
+	private function start( \WP_User $user, string $verifier, array $session ): void {
 		if ( ! $this->enforce_limit( $user, $verifier, $session ) ) {
 			return;
 		}
 
 		/**
 		 * Fires after a user signed in and their new session was saved.
+		 *
+		 * For an account with a second step, this fires once that step is done.
 		 *
 		 * @param \WP_User $user    The user.
 		 * @param array    $session Session data: expiration, ip, ua, login, last_seen and handle.

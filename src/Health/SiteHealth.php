@@ -105,7 +105,7 @@ final class SiteHealth implements Service {
 				__( 'Someone reported a sign-in as "This wasn\'t me"', 'axle-sessions' ),
 				sprintf(
 					/* translators: %d: number of reports. */
-					_n( '%d sign-in was reported in the last 7 days by the owner of the account. The account was signed out and its password reset. Check the report, and ask the person how their password could have leaked.', '%d sign-ins were reported in the last 7 days by the owners of the accounts. Those accounts were signed out and their passwords reset. Check the reports, and ask the people how their passwords could have leaked.', count( $reports ), 'axle-sessions' ),
+					_n( '%d sign-in or new application password was reported in the last 7 days by the owner of the account. Check the report, and ask the person how someone else could have got in.', '%d sign-ins or new application passwords were reported in the last 7 days by the owners of the accounts. Check the reports, and ask the people how someone else could have got in.', count( $reports ), 'axle-sessions' ),
 					count( $reports )
 				),
 				sprintf( '<p><a href="%s">%s</a></p>', esc_url( SessionsPage::url() ), esc_html__( 'See the reports', 'axle-sessions' ) )
@@ -128,10 +128,18 @@ final class SiteHealth implements Service {
 			'good',
 			__( 'Login sessions are managed', 'axle-sessions' ),
 			sprintf(
-				/* translators: 1: number of sessions, 2: number of users. */
-				_n( '%1$d active session across %2$d users. Administrator sessions are limited or time out when idle.', '%1$d active sessions across %2$d users. Administrator sessions are limited or time out when idle.', $totals['sessions'], 'axle-sessions' ),
-				$totals['sessions'],
-				$totals['users']
+				/* translators: 1: number of sessions, such as "3 active sessions", 2: number of users, such as "2 users". */
+				__( '%1$s across %2$s. Administrator sessions are limited or time out when idle.', 'axle-sessions' ),
+				sprintf(
+					/* translators: %s: number of sessions. */
+					_n( '%s active session', '%s active sessions', $totals['sessions'], 'axle-sessions' ),
+					number_format_i18n( $totals['sessions'] )
+				),
+				sprintf(
+					/* translators: %s: number of users. */
+					_n( '%s user', '%s users', $totals['users'], 'axle-sessions' ),
+					number_format_i18n( $totals['users'] )
+				)
 			),
 			sprintf( '<p><a href="%s">%s</a></p>', esc_url( SessionsPage::url() ), esc_html__( 'See all sessions', 'axle-sessions' ) )
 		);

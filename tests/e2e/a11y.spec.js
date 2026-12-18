@@ -97,6 +97,28 @@ test.describe( 'Accessibility', () => {
 					disableRules: Object.keys( screen.disableRules || {} ),
 				} );
 
+				// Row actions (DESIGN.md): one "Show more details" button per row, and on this
+				// plugin's own screens no row-action key that is also a core class name.
+				const rowProblems = await tab.evaluate( () => {
+					const core = [ 'filter', 'delete', 'trash', 'view', 'edit', 'inline', 'spam', 'untrash', 'unspam', 'approve', 'unapprove', 'reply', 'quickedit', 'hide-if-no-js' ];
+					const problems = [];
+					document.querySelectorAll( 'tr' ).forEach( ( row ) => {
+						if ( row.querySelectorAll( '.toggle-row' ).length > 1 ) {
+							problems.push( 'two "Show more details" buttons in a row of #' + ( row.closest( 'table' ).id || row.closest( 'table' ).className ) );
+						}
+					} );
+					document.querySelectorAll( '.axle-ui .row-actions > span' ).forEach( ( span ) => {
+						const taken = Array.from( span.classList ).filter( ( name ) => core.includes( name ) );
+						if ( taken.length ) {
+							problems.push( 'row action with core class "' + taken.join( ' ' ) + '": ' + span.textContent.trim().slice( 0, 40 ) );
+						}
+					} );
+					return Array.from( new Set( problems ) );
+				} );
+				if ( rowProblems.length ) {
+					throw new Error( `${ screen.name }: ${ rowProblems.join( '; ' ) }` );
+				}
+
 				// The same screen at 360 px must not scroll sideways as a whole page.
 				// Wide tables belong in .axle-scroll. "narrow": false opts a screen out (say why in "skip"-style notes).
 				if ( false !== screen.narrow ) {

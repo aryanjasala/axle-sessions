@@ -136,7 +136,7 @@ final class SessionsTable extends \WP_List_Table {
 	}
 
 	/**
-	 * Columns.
+	 * The columns of the sessions list.
 	 *
 	 * @return array<string, string>
 	 */
@@ -153,7 +153,7 @@ final class SessionsTable extends \WP_List_Table {
 	}
 
 	/**
-	 * Sortable columns.
+	 * User, Signed in, Last active and Expires sort the list.
 	 *
 	 * @return array<string, array>
 	 */
@@ -214,7 +214,7 @@ final class SessionsTable extends \WP_List_Table {
 	}
 
 	/**
-	 * Bulk actions.
+	 * Sign out and Sign out everywhere, for the checked sessions.
 	 *
 	 * @return array<string, string>
 	 */
@@ -324,9 +324,13 @@ final class SessionsTable extends \WP_List_Table {
 			return parent::handle_row_actions( $item, $column_name, $primary );
 		}
 
-		$actions = array();
+		// Keys become class names, so none is one of core's ("filter" floats, "delete" turns red).
+		// The action that changes nothing comes first, as in core.
+		$actions = array(
+			'only_this_user' => sprintf( '<a href="%1$s">%2$s</a>', esc_url( SessionsPage::url( array( 'user_id' => $user->ID ) ) ), esc_html__( 'Only this user', 'axle-sessions' ) ),
+		);
 		if ( Access::can_manage( $user->ID ) && ! $item['current'] ) {
-			$actions['revoke'] = sprintf(
+			$actions['sign_out'] = sprintf(
 				'<a href="%1$s" data-axle-sessions-confirm="%3$s" data-axle-sessions-confirm-title="%4$s" data-axle-sessions-confirm-button="%5$s">%2$s</a>',
 				esc_url( SessionsPage::action_url( 'revoke', $item['handle'] ) ),
 				esc_html__( 'Sign out', 'axle-sessions' ),
@@ -337,19 +341,18 @@ final class SessionsTable extends \WP_List_Table {
 		}
 		if ( Access::can_manage( $user->ID ) ) {
 			// Both ask first. On your own row the default keeps this browser signed in.
-			$actions['delete'] = sprintf(
+			$actions['sign_out_everywhere'] = sprintf(
 				'<a href="%1$s">%2$s</a>',
 				esc_url( SessionsPage::confirm_url( $user->ID ) ),
 				get_current_user_id() === $user->ID ? esc_html__( 'Sign out everywhere else', 'axle-sessions' ) : esc_html__( 'Sign out everywhere', 'axle-sessions' )
 			);
 		}
-		$actions['filter'] = sprintf( '<a href="%1$s">%2$s</a>', esc_url( SessionsPage::url( array( 'user_id' => $user->ID ) ) ), esc_html__( 'Only this user', 'axle-sessions' ) );
 
 		return $this->row_actions( $actions );
 	}
 
 	/**
-	 * Device column.
+	 * The Device column: browser and system, marked when the account looks shared.
 	 *
 	 * @param array $item Row.
 	 * @return string

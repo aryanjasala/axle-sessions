@@ -7,6 +7,7 @@
 
 namespace AryanX\Axle\Sessions\Tests\Unit;
 
+use AryanX\Axle\Sessions\DeviceSwap;
 use AryanX\Axle\Sessions\Limits;
 use AryanX\Axle\Sessions\Sessions;
 use AryanX\Axle\Sessions\Settings;
@@ -169,6 +170,133 @@ final class LimitsTest extends SessionTestCase {
 		$this->limits()->after_login( 'cookie', 0, time() + 3600, 7, 'logged_in', 'new' );
 
 		$this->assertSame( '203.0.113.0', $this->stored( 7 )[ $new ]['ip'] );
+	}
+
+	public function test_the_password_step_of_an_account_with_a_second_step_signs_no_one_out_and_announces_nothing(): void {
+		$this->user( 7, 'alice' );
+		$this->policies( array( 'author' => array( 'max_sessions' => 1 ) ), array( 'mask_ip' => true ) );
+		$old = $this->session( 7, 'old', array( 'login' => time() - 3000 ) );
+		$new = $this->session( 7, 'new', array( 'login' => time() ) );
+		Filters\expectApplied( 'axle_sessions_uses_two_factor' )->andReturn( true );
+		Actions\expectDone( 'axle_sessions_session_evicted' )->never();
+		Actions\expectDone( 'axle_sessions_session_started' )->never();
+
+		$limits = $this->limits();
+		$limits->start_sign_on();
+		$limits->after_login( 'cookie', 0, time() + 3600, 7, 'logged_in', 'new' );
+
+		// Both stay. The new one is only marked, and Two Factor ends it before asking for the code.
+		$this->assertSame( array( $old, $new ), array_keys( $this->stored( 7 ) ) );
+		$this->assertSame( 1, $this->stored( 7 )[ $new ][ Limits::WAITING ] );
+		$this->assertSame( '203.0.113.0', $this->stored( 7 )[ $new ]['ip'] );
+		$this->assertArrayNotHasKey( Limits::WAITING, $this->stored( 7 )[ $old ] );
+	}
+
+	public function test_the_session_made_after_the_second_step_is_a_normal_login(): void {
+		$user = $this->user( 7, 'alice' );
+		$this->policies( array( 'author' => array( 'max_sessions' => 1 ) ) );
+		$old = $this->session( 7, 'old', array( 'login' => time() - 3000 ) );
+		$new = $this->session( 7, 'after-code', array( 'login' => time() ) );
+		Filters\expectApplied( 'axle_sessions_uses_two_factor' )->andReturn( true );
+		Actions\expectDone( 'axle_sessions_session_evicted' )->once();
+		Actions\expectDone( 'axle_sessions_session_started' )->once()->with( $user, \Mockery::type( 'array' ) );
+
+		// Two Factor's own request: wp_set_auth_cookie() without wp_signon().
+		$this->limits()->after_login( 'cookie', 0, time() + 3600, 7, 'logged_in', 'after-code' );
+
+		$this->assertSame( array( $new ), array_keys( $this->stored( 7 ) ) );
+		$this->assertArrayNotHasKey( $old, $this->stored( 7 ) );
+	}
+
+	public function test_a_waiting_session_that_is_used_after_all_is_handled_on_its_first_request(): void {
+		$user = $this->user( 7, 'alice' );
+		$this->policies( array( 'author' => array( 'max_sessions' => 1 ) ) );
+		$old = $this->session( 7, 'old', array( 'login' => time() - 3000 ) );
+		$new = $this->session( 7, 'new', array( 'login' => time() ) );
+		Filters\expectApplied( 'axle_sessions_uses_two_factor' )->andReturn( true );
+
+		$limits = $this->limits();
+		$limits->start_sign_on();
+		$limits->after_login( 'cookie', 0, time() + 3600, 7, 'logged_in', 'new' );
+		$this->assertCount( 2, $this->stored( 7 ) );
+
+		// Nothing happens for a request without a session, or with one that is not waiting.
+		$this->limits()->resume_waiting();
+		$this->current_user = 7;
+		$this->token        = 'old';
+		$this->limits()->resume_waiting();
+		$this->assertCount( 2, $this->stored( 7 ) );
+
+		// No second step took the login over, and the session came back: it is handled now, once.
+		Actions\expectDone( 'axle_sessions_session_evicted' )->once();
+		Actions\expectDone( 'axle_sessions_session_started' )->once()->with(
+			$user,
+			\Mockery::on(
+				static function ( $session ) {
+					return isset( $session['handle'] ) && ! isset( $session[ Limits::WAITING ] );
+				}
+			)
+		);
+		$this->token = 'new';
+		$this->limits()->resume_waiting();
+		$this->limits()->resume_waiting();
+
+		$this->assertSame( array( $new ), array_keys( $this->stored( 7 ) ) );
+		$this->assertArrayNotHasKey( Limits::WAITING, $this->stored( 7 )[ $new ] );
+	}
+
+	public function test_refuse_mode_with_a_second_step_offers_the_list_only_after_that_step(): void {
+		$user = $this->user( 7, 'alice' );
+		$this->policies( array( 'author' => array( 'max_sessions' => 1 ) ), array( 'limit_mode' => 'block' ) );
+		$phone = $this->session( 7, 'phone', array( 'login' => time() - 3000 ) );
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$GLOBALS['pagenow']        = 'wp-login.php';
+		Functions\when( 'sanitize_text_field' )->returnArg();
+		Functions\when( 'wp_unslash' )->returnArg();
+		Functions\when( 'esc_url_raw' )->returnArg();
+		Functions\when( 'is_super_admin' )->justReturn( false );
+		Functions\when( 'user_can' )->justReturn( true );
+		Functions\when( 'wp_clear_auth_cookie' )->justReturn( null );
+		Functions\when( 'network_site_url' )->justReturn( 'https://example.com/wp-login.php' );
+		Functions\when( 'add_query_arg' )->justReturn( 'https://example.com/wp-login.php?action=axle_sessions_devices' );
+		Functions\when( 'is_ssl' )->justReturn( false );
+		Functions\when( 'wp_safe_redirect' )->alias(
+			static function ( $url ) {
+				throw new \RuntimeException( 'redirect:' . $url );
+			}
+		);
+		Filters\expectApplied( 'axle_sessions_uses_two_factor' )->andReturn( true );
+		$settings = new Settings();
+		$sessions = new Sessions( $settings );
+		$swap     = new DeviceSwap( $settings, $sessions );
+
+		// The password step: let through to the second step, nothing held, nothing offered.
+		Actions\expectDone( 'axle_sessions_device_swap_offered' )->once();
+		$limits = new Limits( $settings, $sessions, $swap );
+		$limits->start_sign_on();
+		$this->assertSame( $user, $limits->block_over_limit( $user ) );
+		$this->session( 7, 'password-step', array( 'login' => time() ) );
+		$limits->after_login( 'cookie', 0, time() + 3600, 7, 'logged_in', 'password-step' );
+		$swap->decide( 'alice', $user );
+		$this->assertArrayNotHasKey( DeviceSwap::META, $this->meta[7] );
+		// Two Factor ends that session and asks for the code.
+		$sessions->forget( 7, Sessions::verifier( 'password-step' ) );
+		$swap->drop_undecided();
+
+		// The code was accepted: Two Factor's new session is held, then turned into the list.
+		$after = $this->session( 7, 'after-code', array( 'login' => time() ) );
+		$second = new Limits( $settings, $sessions, $swap );
+		$second->after_login( 'cookie', 0, time() + 3600, 7, 'logged_in', 'after-code' );
+		try {
+			$swap->decide_after_two_factor( $user );
+			$this->fail( 'The browser should have been redirected.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertStringContainsString( 'axle_sessions_devices', $e->getMessage() );
+		}
+
+		$this->assertSame( array( $phone ), array_keys( $this->stored( 7 ) ) );
+		$this->assertNull( $sessions->get( 7, $after ) );
+		$this->assertTrue( $this->meta[7][ DeviceSwap::META ]['second_step'] );
 	}
 
 	public function test_lifetime_follows_the_role(): void {

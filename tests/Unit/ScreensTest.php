@@ -151,4 +151,28 @@ final class ScreensTest extends SessionTestCase {
 		$this->assertSame( 'Administrator sessions have no idle timeout or session limit', $result['label'] );
 		$this->assertStringContainsString( 'stays signed in until it expires', $result['description'] );
 	}
+
+	public function test_site_health_counts_sessions_and_users_each_with_its_own_plural(): void {
+		Functions\when( 'esc_url' )->returnArg();
+		Functions\when( 'admin_url' )->alias(
+			static function ( $path = '' ) {
+				return 'http://example.org/wp-admin/' . $path;
+			}
+		);
+		Functions\when( 'add_query_arg' )->justReturn( 'http://example.org/wp-admin/users.php?page=user-sessions' );
+		$this->policies( array( 'administrator' => array( 'idle_minutes' => 30 ) ) );
+		$this->user( 7, 'alice' );
+		$this->session( 7, 'one' );
+		$settings = new Settings();
+		$health   = new SiteHealth( $settings, new Sessions( $settings ) );
+
+		\WP_User_Query::$queue = array( array( 7 ) );
+		$this->assertStringContainsString( '1 active session across 1 user.', $health->run()['description'] );
+
+		$this->session( 7, 'two' );
+		$this->user( 8, 'bob' );
+		$this->session( 8, 'three' );
+		\WP_User_Query::$queue = array( array( 7, 8 ) );
+		$this->assertStringContainsString( '3 active sessions across 2 users.', $health->run()['description'] );
+	}
 }

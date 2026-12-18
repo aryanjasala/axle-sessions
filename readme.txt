@@ -2,9 +2,9 @@
 Contributors: aryanjasala
 Tags: sessions, security, login, logout, devices
 Requires at least: 6.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,9 +33,13 @@ Axle Sessions shows those sessions and lets you end them.
 * **New device email** (off by default): users get an email when they sign in from a browser and network not seen on their account in the last 30 days.
 * **Shared login detection**: when the sessions of an account look like more than one person, such as two computers on different networks at the same time, the account gets a "Possibly shared" badge with the reasons. Per role you choose whether that also emails the user and the site administrator, or keeps only the newest session. A login is never refused on this guess.
 * **This wasn't me**: the new device email has a link for the owner of the account. Opening it changes nothing. Pressing the button on the page it opens signs the device out, makes the password stop working, emails a reset link and tells the site administrator. The link works once, for 7 days.
+* **This wasn't me for new application passwords**: WordPress 7.2 emails people when an application password is added to their account. Axle Sessions adds a link to that email. Pressing the button on the page it opens revokes that application password, signs out the browser it was added from and tells the site administrator. A key an administrator made for someone is only revoked and reported. On older WordPress versions there is no such email, so nothing changes.
 * **Sign everyone out**, for incidents: keep yourself signed in, leave out roles, optionally make every password stop working. You type a confirmation, and large sites are handled in batches.
 * **Application passwords too**: signing someone out does not stop an application password, so "This wasn't me" and "Sign everyone out" revoke them as well. The incident form shows how many will go first.
 * **Let me in by ending the other device**: with "Refuse the new login", a refused person sees their other devices after the password (and Two Factor) was accepted, ends one, and is signed in without typing the password again.
+* **Undo for revoked application passwords**: a key that "This wasn't me" or "Sign everyone out" revoked is kept for 7 days. Restore it from Users > Sessions and the app that used it works again with the same secret. A key made after a reported sign-in started is only restored on its own.
+* **What the reported session changed**: each "This wasn't me" report lists the security changes that browser session made (an email address, a role, a new account, a new application password, a plugin turned on, Two Factor, and a few site settings). Each has Put back, with a preview first. A change that was changed again since is left alone.
+* **See whom a policy affects before you save**: on the Policies tab, Preview who this affects shows whose idle sessions would end, who would lose a session or be refused at their next sign-in, and who would have no device list. Nothing is saved or ended until you choose Save anyway.
 * **Shortened IP addresses**, if you would rather not store the full address.
 * A **Site Health** check that warns when administrator sessions never time out.
 
@@ -45,11 +49,11 @@ Free and open source under the GPL. No pro version, no upsells, no ads in wp-adm
 
 = Privacy =
 
-Sessions hold an IP address and a browser string. The plugin takes part in Tools > Export Personal Data (it lists a user's sessions) and Tools > Erase Personal Data (it lists sessions, sign-in history and reports, and signs the user out everywhere and forgets them), adds suggested text to Settings > Privacy, and can store shortened IP addresses. The new device email keeps only a scrambled fingerprint of each browser and network, never the address, and forgets it after 30 days. Shared login detection uses only what the sessions already hold and calls no outside service. Sign-in history keeps the device, the IP address as stored, the times and how each session ended for 90 days by default (you can change it, or set 0 to keep none). A "This wasn't me" report keeps the device, address and time for administrators, until the user's data is erased or newer reports push it out of the latest 50. The log of "Sign everyone out" keeps the time, which administrator did it and the counts, not who was signed out, for the latest 20 runs. A session's own record, with its IP address and browser string, is deleted when the session ends. Nothing is sent to any outside service, and the plugin loads no files from outside your site. Deleting the plugin removes its settings, history, reports and flags. When an account looks shared, a copy of the sessions behind it is kept with the reasons for 7 days after the last sign, and the export and erase tools cover it.
+Sessions hold an IP address and a browser string. The plugin takes part in Tools > Export Personal Data (it lists a user's sessions) and Tools > Erase Personal Data (it lists sessions, sign-in history and reports, and signs the user out everywhere and forgets them), adds suggested text to Settings > Privacy, and can store shortened IP addresses. The new device email keeps only a scrambled fingerprint of each browser and network, never the address, and forgets it after 30 days. Shared login detection uses only what the sessions already hold and calls no outside service. Sign-in history keeps the device, the IP address as stored, the times and how each session ended for 90 days by default (you can change it, or set 0 to keep none). A "This wasn't me" report keeps the device, address and time for administrators, until the user's data is erased or newer reports push it out of the latest 50. The log of "Sign everyone out" keeps the time, which administrator did it and the counts, not who was signed out, for the latest 20 runs. A session's own record, with its IP address and browser string, is deleted when the session ends. Nothing is sent to any outside service, and the plugin loads no files from outside your site. Application passwords that "This wasn't me" or "Sign everyone out" revoked are kept for 7 days (name, dates and last IP address, with the stored hash, never a secret) so they can be restored. Security changes a browser session made, such as an email address, a role or a plugin turned on, are listed with their old value for 30 days so a reported session can be put back. Both are in the export and erase tools. Deleting the plugin removes its settings, history, reports and flags. When an account looks shared, a copy of the sessions behind it is kept with the reasons for 7 days after the last sign, and the export and erase tools cover it.
 
 = WP-CLI =
 
-* `wp axle-sessions list [--user=<user>]` lists active sessions with their handles.
+* `wp axle-sessions list [--for=<user>]` lists active sessions with their handles.
 * `wp axle-sessions revoke <handle>` signs out one session.
 * `wp axle-sessions sign-out <user>` signs a user out everywhere.
 * `wp axle-sessions prune` removes expired sessions and signs out idle ones.
@@ -59,6 +63,9 @@ Sessions hold an IP address and a browser string. The plugin takes part in Tools
 * `wp axle-sessions shared` lists accounts that look shared, with the reasons.
 * `wp axle-sessions policies` and `set-policy <role>` read and change the per-role policies.
 * `wp axle-sessions settings` reads and changes the other settings.
+* `wp axle-sessions revoked-keys` and `restore-key <user>` list and restore revoked application passwords.
+* `wp axle-sessions changes <user>` and `put-back <user> <id>` list what a session changed and put it back.
+* `wp axle-sessions policy-preview` shows whom a policy would affect, without saving it.
 
 = For developers =
 
@@ -86,9 +93,19 @@ No. After they enter the right password (and the Two Factor code, if they use it
 
 Yes. It revokes every application password on the account, and so does "Sign everyone out" (except yours, so you can finish the job). A person can make new ones after signing in again.
 
+On WordPress 7.2 and later, the email WordPress sends when an application password is added also gets a "This wasn't me" link. It revokes only that key and signs out the browser it was added from. The password stays the same, so the page suggests choosing a new one if someone else may know it.
+
+= Can I get a revoked application password back? =
+
+Yes, for 7 days. Open Users > Sessions and use Restore next to the key. It comes back with the same secret, so the app that used it works again, and no new email goes out. A key made after a reported sign-in started may belong to the intruder, so "Restore all" skips it and it has its own button.
+
+= Does "This wasn't me" show what the person did before they were signed out? =
+
+It lists the security changes that browser session made: an email address, a role, a new account, a new application password, a plugin turned on, Two Factor, and the site email, "Anyone can register" and default role settings. Each has Put back, with a preview. It only lists changes made in a browser session, not by an application password or WP-CLI.
+
 = Does it work with social login and two-factor plugins? =
 
-Yes, for plugins that sign people in through WordPress's own login functions. A plugin that sets the login cookie itself cannot be refused before the session exists, so in refuse mode that session is ended right after it starts.
+Yes, for plugins that sign people in through WordPress's own login functions. With the Two Factor plugin, the session limit, the device list and the new device email wait until the code was accepted, so a password alone signs no one out and sends no email. For another plugin that asks for a code after the password, see the `axle_sessions_uses_two_factor` filter in the reference. A plugin that sets the login cookie itself cannot be refused before the session exists, so in refuse mode that session is ended right after it starts.
 
 = How does it decide that an account looks shared? =
 
@@ -100,7 +117,7 @@ No. By default it only shows a badge. Signing out every session but the newest i
 
 = Is the "This wasn't me" link safe? =
 
-The link holds a random token, and only a hash of it is stored. It is tied to one account and one session, works once, and expires after 7 days. Opening it only shows a page, so mail scanners that follow links do nothing. A wrong or used link gets the same page, and many wrong guesses from one address are slowed down. You can turn it off in the settings.
+The link holds a random token, and only a hash of it is stored. It is tied to one account and one session, works once, and expires after 7 days. Opening it only shows a page, so mail scanners that follow links do nothing. The reset link only goes to the address the alert was sent to. A wrong or used link gets the same page, and many wrong guesses from one address are slowed down. Behind a proxy or CDN, use the `axle_sessions_rate_limit_ip` filter so visitors are counted apart. You can turn it off in the settings.
 
 = Why does "Sign everyone out" not email people? =
 
@@ -108,7 +125,7 @@ An incident is a bad time for a mass email. People who are signed out see a mess
 
 = Does it work on multisite? =
 
-Yes. Users and their sessions are shared by the network, so the all-sessions screen and the settings live in Network Admin, and only network administrators change the settings. Device memory, sign-in history and reports are kept per user for the whole network. The hourly clean-up runs from the main site. Policies follow the roles a user has on the site they are using. People who may not edit other users see only their own sessions, on their profile.
+Yes. Users and their sessions are shared by the network, so the all-sessions screen and the settings live in Network Admin, and only network administrators change the settings. Device memory, sign-in history and reports are kept per user for the whole network. The hourly clean-up runs from the main site. Policies follow the roles a user has on the site they are using. Super admins get the Administrator policy on every site, and someone with no role on a site gets the policy of their roles on their primary site. People who may not edit other users see only their own sessions, on their profile.
 
 = My host or another plugin stores sessions in Redis. Will this work? =
 
@@ -124,6 +141,14 @@ No. The plugin reads sessions from user meta, where WordPress keeps them by defa
 6. Sign everyone out, with the application passwords to revoke.
 
 == Changelog ==
+
+= 1.1.0 =
+* New: This wasn't me in the new application password email
+* Fix: safer This wasn't me, password changes and Sign everyone out
+* Fix: match WordPress core layout on every screen size
+
+= 1.0.2 =
+* Fix: wait for Two Factor before limits and the device list
 
 = 1.0.1 =
 * Fix: longer prefixes, nonce checks, and no remote actions through abilities

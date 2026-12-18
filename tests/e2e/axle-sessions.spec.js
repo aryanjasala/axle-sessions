@@ -32,9 +32,23 @@ add_filter( 'axle_sessions_idle_timeout', function ( $minutes, $user ) {
 `;
 
 const id = ( login ) => Number( wp( 'user', 'get', login, '--field=ID' ) );
-const sessions = ( login ) => JSON.parse( wp( 'axle-sessions', 'list', `--user=${ login }`, '--fields=handle,device,ip,ua,signed_in,last_active,expires', '--format=json' ) );
+const sessions = ( login ) => JSON.parse( wp( 'axle-sessions', 'list', `--for=${ login }`, '--fields=handle,device,ip,ua,signed_in,last_active,expires', '--format=json' ) );
 const raw = ( login ) => JSON.parse( wpEval( `echo wp_json_encode( get_user_meta( ${ id( login ) }, 'session_tokens', true ) ?: new stdClass() );` ) );
 const mail = () => JSON.parse( wpEval( `echo wp_json_encode( get_option( 'axle_sessions_e2e_mail', array() ) );` ) );
+// The This wasn't me link from the first new device email. Since WordPress 7.2, core also emails the
+// user when an application password is created, and that email has a link of its own.
+const notMeLink = () => mail().filter( ( sent ) => /New sign-in/.test( sent.subject ) ).map( ( sent ) => sent.message.match( /http\S*axle_sessions_not_me\S*/ ) ).find( Boolean )[ 0 ];
+// The link in core's "Application Password Created" email (WordPress 7.2 and later), for a key name.
+const keyEmail = ( name ) => mail().find( ( sent ) => /Application Password Created/.test( sent.subject ) && sent.message.includes( `Application password name: ${ name }` ) );
+const hasKeyEmail = () => '1' === wpEval( "echo (int) function_exists( 'wp_application_password_created_notification' );" );
+// Makes an application password through the REST API from a signed-in screen, as the profile's own form does.
+const addKey = ( page, userId, name ) =>
+	page.evaluate(
+		( [ id, label ] ) => new Promise( ( resolve, reject ) => window.wp.apiRequest( { path: `/wp/v2/users/${ id }/application-passwords`, method: 'POST', data: { name: label } } ).done( resolve ).fail( reject ) ),
+		[ userId, name ]
+	);
+// A field of a form on the page, whatever order WordPress prints its attributes in (7.2 sorts them).
+const field = ( page, name ) => page.locator( `input[name="${ name }"]` ).first().getAttribute( 'value' );
 const shared = () => JSON.parse( wp( 'axle-sessions', 'shared', '--fields=user,action,sessions,evidence,signed_out', '--format=json' ) );
 const flag = ( login ) => JSON.parse( wpEval( `echo wp_json_encode( get_user_meta( ${ id( login ) }, 'axle_sessions_shared', true ) ?: null );` ) );
 
@@ -105,6 +119,8 @@ test.describe( 'Axle Sessions', () => {
 				delete_user_meta( $user->ID, 'axle_sessions_not_me' );
 				delete_user_meta( $user->ID, 'axle_sessions_swap' );
 				delete_user_meta( $user->ID, '_application_passwords' );
+				delete_user_meta( $user->ID, 'axle_sessions_app_vault' );
+				delete_user_meta( $user->ID, 'axle_sessions_journal' );
 			}
 			delete_option( 'axle_sessions_not_me_events' ); delete_option( 'axle_sessions_incidents' );
 			delete_user_meta( 1, 'axle_sessions_hide_steps' );
@@ -666,13 +682,18 @@ test.describe( 'Axle Sessions', () => {
 		wp( 'axle-sessions', 'settings', '--new-device-email=on', '--not-me-scope=session' );
 		await open( browser, 'alice', CHROME );
 		await open( browser, 'alice', IPHONE, '198.51.100.20' );
-		const link = mail()[ 0 ].message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ];
+		const link = notMeLink();
 		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		contexts.push( visitor );
 		const tab = await visitor.newPage();
 		await tab.goto( link );
 		await tab.getByRole( 'button', { name: 'This wasn\'t me, secure the account' } ).click();
-		expect( sessions( 'alice' ).map( ( s ) => s.device ) ).toEqual( [ 'Chrome on macOS' ] );
+		// Only the reported session counts as reported. The new password ends the other one too, so it is gone from the list.
+		expect( sessions( 'alice' ) ).toEqual( [] );
+		const ended = JSON.parse( wp( 'axle-sessions', 'history', 'alice', '--fields=device,reason', '--format=json' ) );
+		expect( ended.find( ( row ) => row.device === 'Safari on iOS' ).reason ).toBe( 'not_me' );
+		expect( ended.find( ( row ) => row.device === 'Chrome on macOS' ).reason ).toBe( 'password' );
+		expect( JSON.parse( wp( 'axle-sessions', 'reports', '--format=json' ) )[ 0 ] ).toMatchObject( { scope: 'session', ended: 2 } );
 
 		// Off: no link in new emails, and a link already sent stops working.
 		wp( 'axle-sessions', 'settings', '--not-me=off', '--not-me-scope=all' );
@@ -685,6 +706,84 @@ test.describe( 'Axle Sessions', () => {
 			expect( ( await request.get( bad ) ).status() ).toBe( 404 );
 		}
 		expect( ( await request.get( bad ) ).status() ).toBe( 429 );
+	} );
+
+	test( '"This wasn\'t me" never sends the reset link to an address changed after the alert', async ( { browser } ) => {
+		wp( 'axle-sessions', 'settings', '--new-device-email=on' );
+		await open( browser, 'alice', CHROME );
+		await open( browser, 'alice', IPHONE, '198.51.100.20' );
+		const link = notMeLink();
+		try {
+			wp( 'user', 'update', 'alice', '--user_email=alice-new@example.net', '--skip-email' );
+			const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+			contexts.push( visitor );
+			const tab = await visitor.newPage();
+			await tab.goto( link );
+			await tab.getByRole( 'button', { name: 'This wasn\'t me, secure the account' } ).click();
+			await expect( tab.locator( '#login' ) ).toContainText( 'we did not send a reset link to it' );
+
+			// Signed out and the password retired all the same.
+			expect( sessions( 'alice' ) ).toHaveLength( 0 );
+			// No reset link anywhere, and the administrators get both addresses.
+			const sent = mail();
+			expect( sent.filter( ( m ) => /action=rp&/.test( m.message ) ) ).toHaveLength( 0 );
+			expect( sent.pop().message ).toContain( 'it was alice@example.com and is now alice-new@example.net' );
+			expect( JSON.parse( wp( 'axle-sessions', 'reports', '--format=json' ) )[ 0 ] ).toMatchObject( { ended: 2 } );
+		} finally {
+			wp( 'user', 'update', 'alice', '--user_email=alice@example.com', '--skip-email' );
+		}
+	} );
+
+	test( 'a new password ends the sessions made with the old one, says so on their login screen, and keeps yours', async ( { browser } ) => {
+		const NEW_PASSWORD = 'e2e-Changed-Passw0rd-1';
+		const STRONG_PASSWORD = 'e2e-Str0nger-Passw0rd-2!';
+		// An administrator without Two Factor, one session at a time, refused when over.
+		wp( 'axle-sessions', 'set-policy', 'administrator', '--max-sessions=1' );
+		wp( 'axle-sessions', 'settings', '--limit-mode=block' );
+		const laptop = await open( browser, 'carol', IPHONE );
+		expect( sessions( 'carol' ) ).toHaveLength( 1 );
+
+		try {
+			// The password is reset for Carol. Her old session stops working and no longer counts.
+			wp( 'user', 'update', 'carol', `--user_pass=${ NEW_PASSWORD }`, '--skip-email' );
+			expect( sessions( 'carol' ) ).toHaveLength( 0 );
+			await laptop.page.goto( '/wp-admin/profile.php' );
+			await expect( laptop.page ).toHaveURL( /wp-login\.php/ );
+			await expect( laptop.page.locator( '.message' ) ).toContainText( 'You were signed out because the password of this account changed, at' );
+
+			// Signing in with the new password is not refused over a dead session.
+			const phone = await logInAs( browser, 'carol', NEW_PASSWORD, { userAgent: FIREFOX } );
+			contexts.push( phone.context );
+			await expect( phone.page.locator( '#login_error' ) ).toHaveCount( 0 );
+			expect( await signedIn( phone.page ) ).toBe( true );
+			expect( sessions( 'carol' ).map( ( s ) => s.ua ) ).toEqual( [ FIREFOX ] );
+
+			// Changing your own password on your profile keeps you signed in there and ends the rest.
+			wp( 'axle-sessions', 'set-policy', 'administrator', '--max-sessions=0' );
+			const desk = await logInAs( browser, 'carol', NEW_PASSWORD, { userAgent: CHROME } );
+			contexts.push( desk.context );
+			expect( sessions( 'carol' ) ).toHaveLength( 2 );
+			await phone.page.goto( '/wp-admin/profile.php' );
+			await phone.page.getByRole( 'button', { name: 'Set New Password' } ).click();
+			await phone.page.locator( '#pass1' ).fill( STRONG_PASSWORD );
+			await phone.page.locator( '#submit' ).click();
+			await expect( phone.page.locator( '#message, .notice-success' ).first() ).toBeVisible();
+			expect( await signedIn( phone.page ) ).toBe( true );
+			expect( await signedIn( desk.page ) ).toBe( false );
+			expect( sessions( 'carol' ).map( ( s ) => s.ua ) ).toEqual( [ FIREFOX ] );
+
+			// The session in use is still open in the history, so signing out later says so.
+			let history = JSON.parse( wp( 'axle-sessions', 'history', 'carol', '--fields=device,state,reason', '--format=json' ) );
+			expect( history.find( ( row ) => row.device === 'Firefox on Windows' ).state ).toBe( 'active' );
+			expect( history.find( ( row ) => row.device === 'Chrome on macOS' ).reason ).toBe( 'password' );
+			expect( history.find( ( row ) => row.device === 'Safari on iOS' ).reason ).toBe( 'password' );
+			await phone.page.goto( '/wp-login.php?action=logout' );
+			await phone.page.getByRole( 'link', { name: 'log out' } ).click();
+			history = JSON.parse( wp( 'axle-sessions', 'history', 'carol', '--fields=device,state,reason', '--format=json' ) );
+			expect( history.find( ( row ) => row.device === 'Firefox on Windows' ).reason ).toBe( 'signed_out' );
+		} finally {
+			wpEval( `wp_set_password( '${ PASSWORD }', get_user_by( 'login', 'carol' )->ID );` );
+		}
 	} );
 
 	test( 'sign-in history shows how sessions ended, and the login screen says why you were signed out', async ( { page, browser } ) => {
@@ -786,6 +885,9 @@ test.describe( 'Axle Sessions', () => {
 		await page.getByRole( 'link', { name: 'Sign everyone out' } ).click();
 		await expect( page.getByRole( 'heading', { name: 'Sign everyone out?' } ) ).toBeVisible();
 		await expect( page.locator( '.axle-sessions-incident-form' ) ).toContainText( 'This cannot be undone' );
+		// The count leaves your own sessions out and says so apart.
+		await expect( page.locator( '.axle-sessions-incident-form' ) ).toContainText( /Up to \d+ active sessions of \d+ other people will end/ );
+		await expect( page.locator( '.axle-sessions-incident-form' ) ).toContainText( /Your own \d+ sessions? ends? too, unless you keep yourself signed in/ );
 		const go = page.getByRole( 'button', { name: 'Sign everyone out' } );
 		const typed = page.getByLabel( /Type SIGN OUT to confirm/ );
 		await expect( go ).toBeDisabled();
@@ -896,7 +998,7 @@ test.describe( 'Axle Sessions', () => {
 
 			await open( browser, 'alice', CHROME );
 			await open( browser, 'alice', IPHONE, '198.51.100.20' );
-			const link = mail()[ 0 ].message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ];
+			const link = notMeLink();
 			const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 			contexts.push( visitor );
 			const tab = await visitor.newPage();
@@ -935,7 +1037,7 @@ test.describe( 'Axle Sessions', () => {
 		try {
 			await open( browser, 'alice', CHROME );
 			await open( browser, 'alice', IPHONE, '198.51.100.20' );
-			const link = mail()[ 0 ].message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ];
+			const link = notMeLink();
 			const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 			contexts.push( visitor );
 			const tab = await visitor.newPage();
@@ -948,6 +1050,94 @@ test.describe( 'Axle Sessions', () => {
 			await key.dispose();
 			wpEval( `@unlink( WPMU_PLUGIN_DIR . '/axle-sessions-e2e-listen.php' ); delete_option( 'axle_sessions_e2e_seen' ); delete_option( 'axle_sessions_e2e_seen_apps' );` );
 		}
+	} );
+
+	test( '"This wasn\'t me" in the new application password email revokes that key and signs out the browser that made it', async ( { browser } ) => {
+		test.skip( ! hasKeyEmail(), 'WordPress sends this email from 7.2.' );
+		const other = await open( browser, 'alice', IPHONE );
+		const laptop = await open( browser, 'alice', CHROME );
+		await laptop.page.goto( '/wp-admin/profile.php' );
+		await addKey( laptop.page, id( 'alice' ), 'Deploy' );
+		await addKey( laptop.page, id( 'alice' ), 'Backup' );
+
+		// The link sits under core's line about the administrator, with what it does.
+		const sent = keyEmail( 'Deploy' );
+		expect( sent.to ).toBe( 'alice@example.com' );
+		expect( sent.message ).toMatch( /please contact the Site Administrator at\s+\S+@\S+\n\nIf you did not add it, open this link\. It revokes this application password, signs out the browser it was added from and tells a site administrator\./ );
+		const link = sent.message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ];
+
+		// Opening it, as a mail scanner does, changes nothing.
+		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		contexts.push( visitor );
+		const tab = await visitor.newPage();
+		expect( ( await tab.goto( link ) ).status() ).toBe( 200 );
+		await expect( tab ).toHaveTitle( /^Did you add this application password\?/ );
+		await expect( tab.locator( '#login' ) ).toContainText( 'An application password named "Deploy" was added' );
+		await expect( tab.locator( '#login' ) ).toContainText( 'The browser it was added from is signed out: Chrome on macOS.' );
+		await expect( tab.locator( '#login' ) ).toContainText( 'It has not been used yet.' );
+		await expect( tab.locator( '#login' ) ).not.toContainText( 'alice' );
+		expect( wp( 'user', 'application-password', 'list', 'alice', '--format=count' ) ).toBe( '2' );
+		expect( await signedIn( laptop.page ) ).toBe( true );
+
+		await tab.getByRole( 'button', { name: 'This wasn\'t me, revoke it' } ).click();
+		await expect( tab.locator( '#login' ) ).toContainText( 'Done. The application password "Deploy" was revoked' );
+		await expect( tab.locator( '#login' ) ).toContainText( 'The browser it was added from was signed out.' );
+
+		// Only that key, only that browser, and the password still works.
+		expect( JSON.parse( wp( 'user', 'application-password', 'list', 'alice', '--fields=name', '--format=json' ) ) ).toEqual( [ { name: 'Backup' } ] );
+		expect( await signedIn( laptop.page ) ).toBe( false );
+		expect( await signedIn( other.page ) ).toBe( true );
+		wp( 'user', 'check-password', 'alice', PASSWORD );
+
+		// The administrators are told, the report is listed, and the link works once.
+		const alert = mail().pop();
+		expect( alert.subject ).toContain( '"This wasn\'t me" report for alice' );
+		expect( alert.message ).toContain( 'Application password: Deploy' );
+		expect( alert.message ).toContain( 'In a signed-in browser of the account: Chrome on macOS' );
+		expect( mail().filter( ( m ) => /action=rp&/.test( m.message ) ) ).toHaveLength( 0 );
+		expect( JSON.parse( wp( 'axle-sessions', 'reports', '--format=json' ) )[ 0 ] ).toMatchObject( { user: 'alice', kind: 'app_password', scope: 'key', ended: 1, app_passwords: 'Deploy' } );
+		const history = JSON.parse( wp( 'axle-sessions', 'history', 'alice', '--fields=device,reason', '--format=json' ) );
+		expect( history.find( ( row ) => row.device === 'Chrome on macOS' ).reason ).toBe( 'not_me' );
+		expect( ( await tab.goto( link ) ).status() ).toBe( 404 );
+	} );
+
+	test( 'a key an administrator made for someone, or one made from WP-CLI, is only revoked and reported', async ( { page, browser } ) => {
+		test.skip( ! hasKeyEmail(), 'WordPress sends this email from 7.2.' );
+		const own = await open( browser, 'alice', IPHONE );
+		await page.goto( `/wp-admin/user-edit.php?user_id=${ id( 'alice' ) }` );
+		await addKey( page, id( 'alice' ), 'Made by admin' );
+		wp( 'user', 'application-password', 'create', 'alice', 'Made from CLI' );
+
+		const byAdmin = keyEmail( 'Made by admin' );
+		expect( byAdmin.message ).toContain( 'It revokes this application password and tells a site administrator.' );
+		expect( byAdmin.message ).not.toContain( 'signs out the browser' );
+		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		contexts.push( visitor );
+		const tab = await visitor.newPage();
+		await tab.goto( byAdmin.message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ] );
+		await expect( tab.locator( '#login' ) ).toContainText( 'It was added by another account on this site, so nobody is signed out.' );
+		await tab.getByRole( 'button', { name: 'This wasn\'t me, revoke it' } ).click();
+		await expect( tab.locator( '#login' ) ).toContainText( 'was revoked' );
+		expect( mail().pop().message ).toContain( 'By another account: admin. That account was not signed out.' );
+		expect( await signedIn( page ) ).toBe( true );
+		expect( await signedIn( own.page ) ).toBe( true );
+
+		await tab.goto( keyEmail( 'Made from CLI' ).message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ] );
+		await expect( tab.locator( '#login' ) ).toContainText( 'It was not added from a signed-in browser, so nobody is signed out.' );
+		await tab.getByRole( 'button', { name: 'This wasn\'t me, revoke it' } ).click();
+		expect( mail().pop().message ).toContain( 'Without a signed-in browser, such as WP-CLI' );
+		expect( wp( 'user', 'application-password', 'list', 'alice', '--format=count' ) ).toBe( '0' );
+		expect( await signedIn( own.page ) ).toBe( true );
+	} );
+
+	test( 'before WordPress 7.2, or with the link turned off, a new application password gets no link', async () => {
+		if ( hasKeyEmail() ) {
+			wp( 'axle-sessions', 'settings', '--not-me=off' );
+		}
+		wp( 'user', 'application-password', 'create', 'alice', 'Plain key' );
+		expect( mail().filter( ( m ) => m.message.includes( 'axle_sessions_not_me' ) ) ).toHaveLength( 0 );
+		expect( wpEval( `echo (int) is_array( get_user_meta( ${ id( 'alice' ) }, 'axle_sessions_not_me', true ) );` ) ).toBe( '0' );
+		expect( wp( 'user', 'application-password', 'list', 'alice', '--format=count' ) ).toBe( '1' );
 	} );
 
 	test( 'Sign everyone out revokes application passwords too, previews the count, keeps yours, and can be told not to', async ( { page, browser } ) => {
@@ -1068,6 +1258,27 @@ test.describe( 'Axle Sessions', () => {
 		}
 	} );
 
+	test( 'slowed down on the device list, the person keeps their step and can finish after the wait', async ( { browser } ) => {
+		wp( 'axle-sessions', 'set-policy', 'author', '--max-sessions=1' );
+		wp( 'axle-sessions', 'settings', '--limit-mode=block' );
+		await open( browser, 'alice', IPHONE );
+		const second = await open( browser, 'alice', FIREFOX, '198.51.100.77' );
+		await expect( second.page ).toHaveURL( /action=axle_sessions_devices/ );
+		// Wrong tries from this network have used up its allowance.
+		const counter = `'axle_sessions_sw_' . substr( hash_hmac( 'sha256', '198.51.100.77', wp_salt( 'auth' ) ), 0, 32 )`;
+		wpEval( `set_transient( ${ counter }, 99, 900 );` );
+		try {
+			const limited = await second.page.goto( '/wp-login.php?action=axle_sessions_devices' );
+			expect( limited.status() ).toBe( 429 );
+			await expect( second.page.locator( '#login' ) ).toContainText( 'Too many attempts from this network' );
+			expect( ( await second.context.cookies() ).some( ( c ) => c.name.startsWith( 'axle_sessions_swap_' ) ) ).toBe( true );
+		} finally {
+			wpEval( `delete_transient( ${ counter } );` );
+		}
+		await second.page.goto( '/wp-login.php?action=axle_sessions_devices' );
+		await expect( second.page.locator( '#login' ) ).toContainText( 'Safari on iOS' );
+	} );
+
 	test( 'the device list works once, only in the browser that signed in, and only for a few minutes', async ( { browser } ) => {
 		wp( 'axle-sessions', 'set-policy', 'author', '--max-sessions=1' );
 		wp( 'axle-sessions', 'settings', '--limit-mode=block' );
@@ -1075,9 +1286,8 @@ test.describe( 'Axle Sessions', () => {
 		const second = await open( browser, 'alice', FIREFOX );
 		await expect( second.page ).toHaveURL( /action=axle_sessions_devices/ );
 		const cookie = ( await second.context.cookies() ).find( ( c ) => c.name.startsWith( 'axle_sessions_swap_' ) );
-		const html = await second.page.content();
-		const handle = html.match( /name="axle_sessions_handle" value="([^"]+)"/ )[ 1 ];
-		const formToken = html.match( /name="axle_sessions_form" value="([^"]+)"/ )[ 1 ];
+		const handle = await field( second.page, 'axle_sessions_handle' );
+		const formToken = await field( second.page, 'axle_sessions_form' );
 		const post = ( context, data ) => context.request.post( '/wp-login.php?action=axle_sessions_devices', { form: data, maxRedirects: 0 } );
 
 		// Another browser with the same cookie value but another user agent gets nothing.
@@ -1111,9 +1321,8 @@ test.describe( 'Axle Sessions', () => {
 		// A fresh sign in, then used once: replaying the same request does nothing.
 		const third = await open( browser, 'alice', FIREFOX );
 		const cookie3 = ( await third.context.cookies() ).find( ( c ) => c.name.startsWith( 'axle_sessions_swap_' ) );
-		const html3 = await third.page.content();
-		const handle3 = html3.match( /name="axle_sessions_handle" value="([^"]+)"/ )[ 1 ];
-		const form3 = html3.match( /name="axle_sessions_form" value="([^"]+)"/ )[ 1 ];
+		const handle3 = await field( third.page, 'axle_sessions_handle' );
+		const form3 = await field( third.page, 'axle_sessions_form' );
 		await third.page.getByRole( 'button', { name: 'Sign out this device and sign in here' } ).click();
 		await expect( third.page ).toHaveURL( /wp-admin/ );
 		const replayContext = await browser.newContext( { storageState: { cookies: [], origins: [] }, userAgent: FIREFOX } );
@@ -1134,9 +1343,8 @@ test.describe( 'Axle Sessions', () => {
 		const aliceHandle = sessions( 'alice' )[ 0 ].handle;
 
 		const second = await open( browser, 'alice', FIREFOX );
-		const html = await second.page.content();
-		const formToken = html.match( /name="axle_sessions_form" value="([^"]+)"/ )[ 1 ];
-		const nonce = html.match( /name="axle_sessions_nonce" value="([^"]+)"/ )[ 1 ];
+		const formToken = await field( second.page, 'axle_sessions_form' );
+		const nonce = await field( second.page, 'axle_sessions_nonce' );
 		const post = ( data ) => second.context.request.post( '/wp-login.php?action=axle_sessions_devices', { form: data, maxRedirects: 0 } );
 
 		// Without the WordPress nonce, even a right token and a right handle change nothing, and the step stays open.
@@ -1219,7 +1427,7 @@ test.describe( 'Axle Sessions', () => {
 		wp( 'axle-sessions', 'settings', '--new-device-email=on' );
 		await open( browser, 'alice', CHROME );
 		await open( browser, 'alice', IPHONE, '198.51.100.20' );
-		const link = mail()[ 0 ].message.match( /http\S*axle_sessions_not_me\S*/ )[ 0 ];
+		const link = notMeLink();
 		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		contexts.push( visitor );
 		const tab = await visitor.newPage();
@@ -1228,5 +1436,142 @@ test.describe( 'Axle Sessions', () => {
 		// The explanation and the button sit inside the white box, not loose on the grey page.
 		await expect( tab.locator( '.axle-guest-box' ).getByRole( 'button', { name: 'This wasn\'t me, secure the account' } ) ).toBeVisible();
 		await expect( tab.locator( '.axle-guest-box' ) ).toContainText( 'If it was you, close this page' );
+	} );
+	test( 'a key revoked by Sign everyone out can be restored with the same secret, from the screen', async ( { page } ) => {
+		const key = await appPasswordClient( 'alice', 'Payment webhook' );
+		try {
+			expect( ( await key.call( 'GET', '/wp/v2/users/me' ) ).status ).toBe( 200 );
+
+			wp( 'axle-sessions', 'sign-out-everyone', '--keep-user=admin', '--yes' );
+			expect( ( await key.call( 'GET', '/wp/v2/users/me' ) ).status ).toBe( 401 );
+			expect( JSON.parse( wp( 'axle-sessions', 'revoked-keys', '--for=alice', '--format=json' ) ) ).toMatchObject( [ { name: 'Payment webhook', flagged: 'no' } ] );
+
+			await page.goto( SESSIONS );
+			const card = page.locator( '.axle-sessions-keys' );
+			await expect( card ).toContainText( 'Revoked application passwords you can restore' );
+			await expect( card ).toContainText( 'Payment webhook' );
+			const mailBefore = mail().length;
+			await card.getByRole( 'button', { name: /^Restore Payment webhook/ } ).click();
+			await expect( page.locator( '.axle-sessions-notice' ) ).toContainText( '1 application password is back' );
+
+			// The same secret works again, and core sent no new "Application Password Created" email.
+			expect( ( await key.call( 'GET', '/wp/v2/users/me' ) ).status ).toBe( 200 );
+			expect( mail() ).toHaveLength( mailBefore );
+			await expect( page.locator( '.axle-sessions-keys' ) ).toHaveCount( 0 );
+		} finally {
+			await key.dispose();
+		}
+	} );
+
+	test( 'a key past its restore time is gone', async () => {
+		const key = await appPasswordClient( 'alice', 'Old key' );
+		try {
+			wp( 'axle-sessions', 'sign-out-everyone', '--keep-user=admin', '--yes' );
+			wpEval( `$id = ${ id( 'alice' ) }; $v = get_user_meta( $id, 'axle_sessions_app_vault', true ); foreach ( $v as $k => $e ) { $v[ $k ]['revoked'] = time() - 8 * DAY_IN_SECONDS; } update_user_meta( $id, 'axle_sessions_app_vault', $v );` );
+
+			expect( JSON.parse( wp( 'axle-sessions', 'revoked-keys', '--for=alice', '--format=json' ) ) ).toEqual( [] );
+			expect( ( await key.call( 'GET', '/wp/v2/users/me' ) ).status ).toBe( 401 );
+		} finally {
+			await key.dispose();
+		}
+	} );
+
+	test( 'Preview who this affects shows the people a policy would refuse, saves nothing, and Save anyway saves it', async ( { page, browser } ) => {
+		await open( browser, 'alice', IPHONE );
+		await open( browser, 'alice', FIREFOX, '198.51.100.30' );
+
+		await page.goto( SESSIONS + '&tab=policies' );
+		await page.getByLabel( 'Author: Sessions at once' ).fill( '1' );
+		await page.getByLabel( 'Refuse the new login' ).check();
+		await page.getByRole( 'button', { name: 'Preview who this affects' } ).click();
+
+		const card = page.locator( '.axle-sessions-preview' );
+		await expect( card ).toContainText( 'What these policies would do' );
+		await expect( card.locator( 'tbody' ) ).toContainText( 'alice' );
+		await expect( card.locator( 'tbody' ) ).toContainText( 'Refused' );
+		// The form still shows what was typed, and nothing was saved yet.
+		await expect( page.getByLabel( 'Author: Sessions at once' ) ).toHaveValue( '1' );
+		expect( wpEval( "echo false === get_site_option( 'axle_sessions_settings', false ) ? 'none' : 'saved';" ) ).toBe( 'none' );
+		expect( sessions( 'alice' ) ).toHaveLength( 2 );
+
+		await card.getByRole( 'button', { name: 'Save anyway' } ).click();
+		await expect( page.locator( '.axle-sessions-notice' ) ).toContainText( 'Settings saved.' );
+		expect( JSON.parse( wp( 'axle-sessions', 'policies', '--format=json' ) ).find( ( row ) => 'author' === row.role ).max_sessions ).toBe( 1 );
+	} );
+
+	test( 'Preview from WP-CLI reports idle sessions a stricter timeout would end, without ending them', async ( { browser } ) => {
+		await open( browser, 'alice', IPHONE );
+		wpEval( `$id = ${ id( 'alice' ) }; $all = get_user_meta( $id, 'session_tokens', true );
+			foreach ( $all as $k => $s ) { $all[ $k ]['last_seen'] = time() - 3 * HOUR_IN_SECONDS; } update_user_meta( $id, 'session_tokens', $all );` );
+
+		const out = wp( 'axle-sessions', 'policy-preview', '--role=author', '--idle-minutes=30' );
+		expect( out ).toContain( 'alice' );
+		expect( out ).toMatch( /1 idle session\(s\) would end/ );
+		expect( sessions( 'alice' ) ).toHaveLength( 1 );
+	} );
+
+	test( 'a reported session lists what it changed, and Put back shows a preview before it restores the email address', async ( { page, browser } ) => {
+		wp( 'axle-sessions', 'settings', '--new-device-email=on' );
+		await open( browser, 'alice', CHROME );
+		const phone = await open( browser, 'alice', IPHONE, '198.51.100.20' );
+
+		// Someone in the second session changes the account's email address through the REST API.
+		await phone.page.goto( '/wp-admin/profile.php' );
+		await phone.page.evaluate(
+			( userId ) => new Promise( ( resolve, reject ) => window.wp.apiRequest( { path: `/wp/v2/users/${ userId }`, method: 'POST', data: { email: 'intruder@example.net' } } ).done( resolve ).fail( reject ) ),
+			id( 'alice' )
+		);
+		expect( wp( 'user', 'get', 'alice', '--field=user_email' ) ).toBe( 'intruder@example.net' );
+
+		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		contexts.push( visitor );
+		const tab = await visitor.newPage();
+		await tab.goto( notMeLink() );
+		await tab.getByRole( 'button', { name: 'This wasn\'t me, secure the account' } ).click();
+		await expect( tab.locator( '#login' ) ).toContainText( 'Done' );
+
+		const changes = JSON.parse( wp( 'axle-sessions', 'changes', 'alice', '--format=json' ) );
+		expect( changes ).toHaveLength( 1 );
+		expect( changes[ 0 ].change ).toContain( 'from alice@example.com to intruder@example.net' );
+
+		await page.goto( SESSIONS );
+		const report = page.locator( '.axle-sessions-report-table' );
+		await expect( report ).toContainText( 'to intruder@example.net' );
+		await report.getByRole( 'link', { name: /Review and put back/ } ).click();
+
+		// The preview says what will happen. Nothing changed yet.
+		const box = page.locator( '.axle-sessions-putback' );
+		await expect( box ).toContainText( 'The email address of alice goes back to alice@example.com.' );
+		expect( wp( 'user', 'get', 'alice', '--field=user_email' ) ).toBe( 'intruder@example.net' );
+		await box.getByRole( 'button', { name: 'Put back' } ).click();
+		await expect( page.locator( '.axle-sessions-notice' ) ).toContainText( 'Put back.' );
+		expect( wp( 'user', 'get', 'alice', '--field=user_email' ) ).toBe( 'alice@example.com' );
+		await expect( page.locator( '.axle-sessions-report-table' ) ).toContainText( 'Put back' );
+	} );
+
+	test( 'Put back leaves a change alone when it changed again since', async ( { page, browser } ) => {
+		wp( 'axle-sessions', 'settings', '--new-device-email=on' );
+		await open( browser, 'alice', CHROME );
+		const phone = await open( browser, 'alice', IPHONE, '198.51.100.20' );
+		await phone.page.goto( '/wp-admin/profile.php' );
+		await phone.page.evaluate(
+			( userId ) => new Promise( ( resolve, reject ) => window.wp.apiRequest( { path: `/wp/v2/users/${ userId }`, method: 'POST', data: { email: 'intruder@example.net' } } ).done( resolve ).fail( reject ) ),
+			id( 'alice' )
+		);
+		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		contexts.push( visitor );
+		const tab = await visitor.newPage();
+		await tab.goto( notMeLink() );
+		await tab.getByRole( 'button', { name: 'This wasn\'t me, secure the account' } ).click();
+		await expect( tab.locator( '#login' ) ).toContainText( 'Done' );
+
+		// The owner already chose another address.
+		wp( 'user', 'update', 'alice', '--user_email=alice-new@example.com' );
+
+		await page.goto( SESSIONS );
+		await page.locator( '.axle-sessions-report-table' ).getByRole( 'link', { name: /Review and put back/ } ).click();
+		await expect( page.locator( '.axle-sessions-putback' ) ).toContainText( 'It has changed again since, so it is left alone.' );
+		await expect( page.locator( '.axle-sessions-putback' ).getByRole( 'button', { name: 'Put back' } ) ).toHaveCount( 0 );
+		expect( wp( 'user', 'get', 'alice', '--field=user_email' ) ).toBe( 'alice-new@example.com' );
 	} );
 } );

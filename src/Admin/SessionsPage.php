@@ -98,6 +98,25 @@ final class SessionsPage implements Service {
 	}
 
 	/**
+	 * The Undo cards and their handlers.
+	 *
+	 * @var Undo|null
+	 */
+	private ?Undo $undo = null;
+
+	/**
+	 * Adds the Undo cards to the screen.
+	 *
+	 * @param Undo $undo The Undo cards.
+	 * @return SessionsPage
+	 */
+	public function with_undo( Undo $undo ): SessionsPage {
+		$this->undo = $undo;
+
+		return $this;
+	}
+
+	/**
 	 * Adds the menu entry.
 	 */
 	public function register(): void {
@@ -700,8 +719,19 @@ final class SessionsPage implements Service {
 			<?php if ( ! $this->sessions->is_supported() ) : ?>
 				<div class="notice notice-warning inline"><p><?php esc_html_e( 'Another plugin stores sessions outside WordPress user data, so Axle Sessions cannot list or end them.', 'axle-sessions' ); ?></p></div>
 			<?php endif; ?>
+			<?php
+			if ( null !== $this->undo ) {
+				$this->undo->render_notice();
+				$this->undo->render_put_back_preview();
+			}
+			?>
 			<?php $this->render_steps(); ?>
 			<?php $this->render_reports(); ?>
+			<?php
+			if ( null !== $this->undo ) {
+				$this->undo->render_keys();
+			}
+			?>
 
 			<p class="axle-sessions-summary axle-muted">
 				<?php
@@ -741,11 +771,10 @@ final class SessionsPage implements Service {
 					<input type="hidden" name="shared" value="1">
 				<?php endif; ?>
 				<?php
+				// Core's order: the search box floats top right, beside the views.
+				$table->search_box( __( 'Search sessions', 'axle-sessions' ), 'axle-sessions-search' );
 				$table->views();
 				?>
-				<div class="axle-toolbar">
-					<?php $table->search_box( __( 'Search sessions', 'axle-sessions' ), 'axle-sessions-search' ); ?>
-				</div>
 				<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Sessions', 'axle-sessions' ); ?>">
 					<?php $table->display(); ?>
 				</div>
@@ -791,11 +820,9 @@ final class SessionsPage implements Service {
 
 		$can_settings = current_user_can( Access::settings_capability() );
 		?>
-		<section class="axle-card axle-sessions-steps" aria-labelledby="axle-sessions-steps-title">
-			<div class="axle-card__head">
-				<h2 class="axle-card__title" id="axle-sessions-steps-title"><?php esc_html_e( 'Get started', 'axle-sessions' ); ?></h2>
-				<a class="button-link" href="<?php echo esc_url( wp_nonce_url( self::url( array( 'action' => 'dismiss_steps' ) ), 'axle_sessions_dismiss_steps' ) ); ?>"><?php esc_html_e( 'Dismiss', 'axle-sessions' ); ?></a>
-			</div>
+		<section class="axle-card axle-card--dismissible axle-sessions-steps" aria-labelledby="axle-sessions-steps-title">
+			<h2 class="axle-card__title" id="axle-sessions-steps-title"><?php esc_html_e( 'Get started', 'axle-sessions' ); ?></h2>
+			<?php AxleUi::dismiss_link( wp_nonce_url( self::url( array( 'action' => 'dismiss_steps' ) ), 'axle_sessions_dismiss_steps' ) ); ?>
 			<ol class="axle-steps">
 				<?php foreach ( $steps as $step ) : ?>
 					<li class="axle-step">
@@ -833,7 +860,7 @@ final class SessionsPage implements Service {
 		?>
 		<section class="axle-card axle-sessions-reports" aria-labelledby="axle-sessions-reports-title">
 			<h2 class="axle-card__title" id="axle-sessions-reports-title"><?php esc_html_e( 'Reported as "This wasn\'t me"', 'axle-sessions' ); ?></h2>
-			<p class="description"><?php esc_html_e( 'People who answered a new sign-in email by saying it was not them, in the last 30 days. Their sessions were signed out, their password was reset and their application passwords were revoked.', 'axle-sessions' ); ?></p>
+			<p class="description"><?php esc_html_e( 'People who answered a security email by saying it was not them, in the last 30 days. A reported sign-in signed the account out and made its password stop working. A reported application password was revoked, and the browser it was added from was signed out. The last column lists the application passwords each report revoked.', 'axle-sessions' ); ?></p>
 			<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Reports', 'axle-sessions' ); ?>">
 				<table class="widefat striped axle-sessions-report-table">
 					<thead>
@@ -844,6 +871,9 @@ final class SessionsPage implements Service {
 							<th scope="col"><?php esc_html_e( 'Reported', 'axle-sessions' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Sessions signed out', 'axle-sessions' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Application passwords revoked', 'axle-sessions' ); ?></th>
+							<?php if ( null !== $this->undo ) : ?>
+								<th scope="col"><?php esc_html_e( 'Changes that session made', 'axle-sessions' ); ?></th>
+							<?php endif; ?>
 						</tr>
 					</thead>
 					<tbody>
@@ -857,12 +887,16 @@ final class SessionsPage implements Service {
 									<?php else : ?>
 										<?php esc_html_e( 'Deleted user', 'axle-sessions' ); ?>
 									<?php endif; ?>
+									<br><span class="description"><?php echo esc_html( 'app_password' === NotMe::kind( $event ) ? __( 'New application password', 'axle-sessions' ) : __( 'Sign-in', 'axle-sessions' ) ); ?></span>
 								</td>
-								<td data-colname="<?php esc_attr_e( 'Device', 'axle-sessions' ); ?>"><?php echo esc_html( (string) $event['device'] ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Device', 'axle-sessions' ); ?>"><?php echo '' !== (string) $event['device'] ? esc_html( (string) $event['device'] ) : '<span class="axle-muted">' . esc_html__( 'Not from a browser', 'axle-sessions' ) . '</span>'; ?></td>
 								<td class="axle-sessions-ip" data-colname="<?php esc_attr_e( 'IP address', 'axle-sessions' ); ?>"><?php echo esc_html( '' !== $event['ip'] ? (string) $event['ip'] : __( 'Unknown', 'axle-sessions' ) ); ?></td>
 								<td data-colname="<?php esc_attr_e( 'Reported', 'axle-sessions' ); ?>"><?php echo wp_kses( AxleUi::relative_time( (int) $event['time'] ), Display::ALLOWED ); ?></td>
 								<td data-colname="<?php esc_attr_e( 'Sessions signed out', 'axle-sessions' ); ?>"><?php echo esc_html( number_format_i18n( (int) $event['ended'] ) ); ?></td>
 								<td data-colname="<?php esc_attr_e( 'Application passwords revoked', 'axle-sessions' ); ?>"><?php echo '' !== NotMe::app_password_names( $event ) ? esc_html( NotMe::app_password_names( $event ) ) : '<span class="axle-muted">' . esc_html__( 'None', 'axle-sessions' ) . '</span>'; ?></td>
+								<?php if ( null !== $this->undo ) : ?>
+									<td data-colname="<?php esc_attr_e( 'Changes that session made', 'axle-sessions' ); ?>"><?php $this->undo->render_changes( $event ); ?></td>
+								<?php endif; ?>
 							</tr>
 						<?php endforeach; ?>
 					</tbody>
@@ -918,6 +952,11 @@ final class SessionsPage implements Service {
 	 */
 	private function render_incident_form(): void {
 		$totals = $this->sessions->totals();
+		$own    = $this->sessions->count( get_current_user_id() );
+		$others = array(
+			'sessions' => max( 0, $totals['sessions'] - $own ),
+			'users'    => max( 0, $totals['users'] - ( $own > 0 ? 1 : 0 ) ),
+		);
 		$apps   = AppPasswords::totals( array( get_current_user_id() ) );
 		$word   = Incident::confirm_word();
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only error code from our own redirect.
@@ -930,18 +969,36 @@ final class SessionsPage implements Service {
 			<?php if ( $error ) : ?>
 				<div class="notice notice-error inline"><p><?php esc_html_e( 'The confirmation words did not match, so nobody was signed out. Type them exactly as shown and try again.', 'axle-sessions' ); ?></p></div>
 			<?php endif; ?>
-			<form method="post" action="<?php echo esc_url( self::url() ); ?>" class="axle-confirm axle-confirm--danger axle-sessions-incident-form" role="group" aria-labelledby="axle-sessions-incident-title">
+			<form method="post" action="<?php echo esc_url( self::url() ); ?>" class="axle-card axle-card--danger axle-sessions-incident-form" aria-labelledby="axle-sessions-incident-title">
 				<h2 class="axle-card__title" id="axle-sessions-incident-title"><?php esc_html_e( 'Sign everyone out?', 'axle-sessions' ); ?></h2>
 				<p>
 					<?php
 					echo esc_html(
 						sprintf(
-							/* translators: 1: number of sessions, 2: number of users. */
-							__( '%1$s active sessions of %2$s users will end. Each one is signed out the next time it loads a page. This cannot be undone. People can sign in again with their password, unless you also make passwords stop working.', 'axle-sessions' ),
-							number_format_i18n( $totals['sessions'] ),
-							number_format_i18n( $totals['users'] )
+							/* translators: 1: number of sessions, such as "12 active sessions", 2: number of people, such as "5 other people". */
+							__( 'Up to %1$s of %2$s will end, fewer when you leave a role out below. Each one is signed out the next time it loads a page. This cannot be undone. People can sign in again with their password, unless you also make passwords stop working.', 'axle-sessions' ),
+							sprintf(
+								/* translators: %s: number of sessions. */
+								_n( '%s active session', '%s active sessions', $others['sessions'], 'axle-sessions' ),
+								number_format_i18n( $others['sessions'] )
+							),
+							sprintf(
+								/* translators: %s: number of people. */
+								_n( '%s other person', '%s other people', $others['users'], 'axle-sessions' ),
+								number_format_i18n( $others['users'] )
+							)
 						)
 					);
+					if ( $own > 0 ) {
+						echo ' ';
+						echo esc_html(
+							sprintf(
+								/* translators: %s: number of the person's own sessions. */
+								_n( 'Your own %s session ends too, unless you keep yourself signed in.', 'Your own %s sessions end too, unless you keep yourself signed in.', $own, 'axle-sessions' ),
+								number_format_i18n( $own )
+							)
+						);
+					}
 					?>
 				</p>
 				<?php wp_nonce_field( 'axle_sessions_incident' ); ?>
@@ -982,22 +1039,25 @@ final class SessionsPage implements Service {
 						<span class="description"><?php esc_html_e( 'Every current password stops working, including for people who are not signed in now. Each person has to use "Lost your password?" to choose a new one. No emails are sent. Your own password is left alone so you can still sign in.', 'axle-sessions' ); ?></span>
 					</p>
 				</fieldset>
-				<p>
-					<label for="axle-sessions-typed">
-						<?php
-						printf(
-							/* translators: %s: the words to type, such as SIGN OUT. */
-							esc_html__( 'Type %s to confirm', 'axle-sessions' ),
-							'<strong>' . esc_html( $word ) . '</strong>'
-						);
-						?>
-					</label><br>
-					<input type="text" id="axle-sessions-typed" name="axle_sessions_typed" class="regular-text" autocomplete="off" spellcheck="false" data-axle-sessions-typed="<?php echo esc_attr( $word ); ?>">
-				</p>
-				<p class="axle-actions">
-					<button type="submit" class="button axle-button--danger" data-axle-sessions-typed-button><?php esc_html_e( 'Sign everyone out', 'axle-sessions' ); ?></button>
-					<a class="button-link" href="<?php echo esc_url( self::url() ); ?>"><?php esc_html_e( 'Cancel', 'axle-sessions' ); ?></a>
-				</p>
+				<div class="axle-confirm axle-confirm--danger" role="group" aria-labelledby="axle-sessions-typed-label">
+					<p class="axle-confirm__title" id="axle-sessions-typed-label"><?php esc_html_e( 'This cannot be undone.', 'axle-sessions' ); ?></p>
+					<p>
+						<label for="axle-sessions-typed">
+							<?php
+							printf(
+								/* translators: %s: the words to type, such as SIGN OUT. */
+								esc_html__( 'Type %s to confirm', 'axle-sessions' ),
+								'<strong>' . esc_html( $word ) . '</strong>'
+							);
+							?>
+						</label><br>
+						<input type="text" id="axle-sessions-typed" name="axle_sessions_typed" class="regular-text" autocomplete="off" spellcheck="false" data-axle-sessions-typed="<?php echo esc_attr( $word ); ?>">
+					</p>
+					<p class="axle-actions">
+						<button type="submit" class="button axle-button--danger" data-axle-sessions-typed-button><?php esc_html_e( 'Sign everyone out', 'axle-sessions' ); ?></button>
+						<a class="button-link" href="<?php echo esc_url( self::url() ); ?>"><?php esc_html_e( 'Cancel', 'axle-sessions' ); ?></a>
+					</p>
+				</div>
 			</form>
 			<?php AxleUi::footer(); ?>
 		</div>
@@ -1090,7 +1150,7 @@ final class SessionsPage implements Service {
 				<p><a class="button" href="<?php echo esc_url( $cancel ); ?>"><?php esc_html_e( 'Back to sessions', 'axle-sessions' ); ?></a></p>
 			<?php else : ?>
 				<form method="post" action="<?php echo esc_url( self::url() ); ?>" class="axle-confirm axle-confirm--danger axle-sessions-confirm">
-					<h2 class="axle-card__title" id="axle-sessions-confirm-title"><?php echo esc_html( $title ); ?></h2>
+					<h2 class="axle-card__title axle-confirm__title" id="axle-sessions-confirm-title"><?php echo esc_html( $title ); ?></h2>
 					<p><?php echo wp_kses_post( self::confirm_message( $users, $sessions, $self ) ); ?></p>
 					<p><?php esc_html_e( 'Signing out cannot be undone. Each person can sign in again with their password.', 'axle-sessions' ); ?></p>
 					<?php if ( ! $single ) : ?>

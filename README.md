@@ -37,18 +37,22 @@ WordPress already records every login: the browser, the IP address, when it star
 - **Sign out** one session, or every session except this one
 - **Users > Sessions**: every active session on the site, with search by user or IP, a role filter, sorting, paging and bulk sign out
 - **Sessions column** on the Users list, linked to each user's sessions
-- **Per-role policies**: sessions at once (sign out the oldest or refuse the login), idle timeout, and session length with and without "Remember Me"
+- Per-role policies: sessions at once (sign out the oldest or refuse the login), idle timeout, and session length with and without "Remember Me"
 - **New device email** when someone signs in from a browser and network not seen in 30 days
-- **Shared login detection**: a "Possibly shared" badge with the reasons when an account's sessions look like more than one person, and per role a choice to also email or keep only the newest session
-- **Privacy**: export and erase tools, privacy policy text, and shortened IP addresses on request
-- **WP-CLI** for everything, and a **Site Health** check
+- Shared login detection: a "Possibly shared" badge with the reasons when an account's sessions look like more than one person, and per role a choice to also email or keep only the newest session
+- Privacy: export and erase tools, privacy policy text, and shortened IP addresses on request
+- WP-CLI for everything, and a Site Health check
 - **This wasn't me**: the new device email has a signed, single-use link that signs the device out, makes the account choose a new password and tells an administrator. Opening it changes nothing until the person presses the button
+- This wasn't me for new application passwords: on WordPress 7.2 and later, the email core sends when an application password is added gets a link that revokes that key, signs out the browser it was added from and tells an administrator
 - **Sign-in history** on each profile: when and where an account signed in over the last 90 days, and how each session ended (signed out, expired, idle, from another device, by an administrator, limit reached, reported, password changed)
-- **A clear message on the login screen** saying why you were signed out and when, shown only to the browser that held the session
+- A message on the login screen saying why you were signed out and when, shown only to the browser that held the session
 - **Sign everyone out** for incidents: keep yourself, leave out roles, optionally retire every password, typed confirm, in batches, with WP-CLI
-- **Close every door**: "This wasn't me" and "Sign everyone out" also revoke application passwords, so a key made in a hijacked session stops working. The incident form shows the count first
-- **Let me in by ending the other device**: a login refused over the limit shows the person's other devices after the password (and Two Factor) check, and lets them end one and sign in without typing the password again
-- **One screen**: the policies are the Policies tab on Users > Sessions, and the old Settings address redirects there
+- Application passwords too: "This wasn't me" and "Sign everyone out" also revoke application passwords, so a key made in a hijacked session stops working. The incident form shows the count first
+- Let me in by ending the other device: a login refused over the limit shows the person's other devices after the password (and Two Factor) check, and lets them end one and sign in without typing the password again
+- One screen: the policies are the Policies tab on Users > Sessions, and the old Settings address redirects there
+- **Undo for revoked application passwords**: a key revoked by "This wasn't me" or "Sign everyone out" can be restored for 7 days with the same secret, one at a time or all at once. A key made after a reported sign-in started is only restored on its own
+- **What the reported session changed**: each report lists the security changes that browser session made (an email address, a role, a new account, a new application password, a plugin turned on, Two Factor, and a few site settings), each with Put back and a preview first
+- **See whom a policy affects before you save**: Preview who this affects shows whose idle sessions would end, who would lose a session or be refused at the next sign-in, and who would have no device list, in batches, with Save anyway
 
 ## Install
 
@@ -69,7 +73,7 @@ Set a policy for a role, then find and sign out a session from the command line:
 
 ```sh
 wp axle-sessions set-policy administrator --max-sessions=2 --idle-minutes=30
-wp axle-sessions list --user=maria
+wp axle-sessions list --for=maria
 wp axle-sessions revoke 7-9f86d081884c7d659a2feaa0
 ```
 
@@ -145,7 +149,7 @@ Small plugins that each fill one gap in WordPress, all free with no pro version.
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-read-only-mode/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Read-Only Mode](https://github.com/aryanjasala/axle-read-only-mode) | Read-only mode for WordPress during migrations and deploys |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-block-restore/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Block Restore](https://github.com/aryanjasala/axle-block-restore) | Restore a single block from an old revision, not the whole post |
 | <img src="https://raw.githubusercontent.com/aryanjasala/activity-log-with-undo/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Activity Log with Undo](https://github.com/aryanjasala/activity-log-with-undo) | An activity log where every change you can reverse has an Undo button |
-| <img src="https://raw.githubusercontent.com/aryanjasala/agent-governance/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Agent Governance](https://github.com/aryanjasala/agent-governance) | Hold risky AI agent calls for approval, preview what they change, and roll back a session |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-agent-approvals/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Agent Approvals](https://github.com/aryanjasala/axle-agent-approvals) | Hold risky AI agent calls for approval, preview what they change, and roll back a session |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-ai-guard/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle AI Guard](https://github.com/aryanjasala/axle-ai-guard) | See and control every AI call your plugins make: cost, data sent, budgets and a kill switch |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-config-sync/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Config Sync](https://github.com/aryanjasala/axle-config-sync) | Keep settings in git, diff them against the live site, apply with a preview and undo |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-leftovers/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Leftovers](https://github.com/aryanjasala/axle-leftovers) | Find what deleted plugins and themes left behind, see who owns it and why, and clean it up with undo |
@@ -153,6 +157,7 @@ Small plugins that each fill one gap in WordPress, all free with no pro version.
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-review/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Review](https://github.com/aryanjasala/axle-review) | Share drafts through private links, collect outside feedback as block Notes, and know when an approval is out of date |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-runtime-doctor/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Runtime Doctor](https://github.com/aryanjasala/axle-runtime-doctor) | Check OPcache coverage, the object cache, PHP support and limits, cron and more, with the fix for your host |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-smoke-test/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Smoke Test](https://github.com/aryanjasala/axle-smoke-test) | Check key pages after every update or deploy, see what broke and roll it back |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-trash/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Trash](https://github.com/aryanjasala/axle-trash) | Everything WordPress deletes for good goes to a trash first, and comes back with its original ID |
 | <img src="https://raw.githubusercontent.com/aryanjasala/block-doctor/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Block Doctor](https://github.com/aryanjasala/block-doctor) | Scan the site for broken blocks and fix them in bulk, with undo. See which posts use each block before you switch a plugin off |
 | <img src="https://raw.githubusercontent.com/aryanjasala/block-theme-ops/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Block Theme Ops](https://github.com/aryanjasala/block-theme-ops) | Find Site Editor changes that override your theme files, merge a theme update into them, reset them, send them to Git, move them to another site or lock them |
 | <img src="https://raw.githubusercontent.com/aryanjasala/role-right-sizer/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Role Right-Sizer](https://github.com/aryanjasala/role-right-sizer) | Recommends the smallest role each user needs, from what they actually do |

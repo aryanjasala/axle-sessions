@@ -15,6 +15,11 @@ use Brain\Monkey\Functions;
 
 final class SettingsTest extends SessionTestCase {
 
+	protected function tearDown(): void {
+		unset( $GLOBALS['wpdb'] );
+		parent::tearDown();
+	}
+
 	public function test_defaults_when_nothing_is_saved(): void {
 		$all = ( new Settings() )->all();
 
@@ -66,6 +71,82 @@ final class SettingsTest extends SessionTestCase {
 		$this->assertSame( 0, $settings->idle_timeout( $both ), 'No timeout on one role beats a timeout on another.' );
 		$this->assertSame( 2, $settings->max_sessions( new \WP_User( 4, 'al', array( 'author' ) ) ) );
 		$this->assertSame( 0, $settings->max_sessions( new \WP_User( 5, 'nobody', array() ) ), 'Users without a role have no limit.' );
+	}
+
+	/**
+	 * A network: the current site is 3, the main site 1. Bob is an editor on site 2, his primary site.
+	 */
+	private function network(): void {
+		$this->policies(
+			array(
+				'administrator' => array(
+					'max_sessions' => 1,
+					'idle_minutes' => 30,
+				),
+				'editor'        => array( 'max_sessions' => 3 ),
+			)
+		);
+		Functions\when( 'is_multisite' )->justReturn( true );
+		Functions\when( 'get_current_blog_id' )->justReturn( 3 );
+		Functions\when( 'get_main_site_id' )->justReturn( 1 );
+		Functions\when( 'is_super_admin' )->alias(
+			static function ( $user_id ) {
+				return 1 === (int) $user_id;
+			}
+		);
+		Functions\when( 'wp_roles' )->justReturn(
+			new class() {
+				public function is_role( $role ) {
+					return in_array( $role, array( 'administrator', 'editor', 'author' ), true );
+				}
+			}
+		);
+		$GLOBALS['wpdb'] = new class() {
+			public function get_blog_prefix( $site ) {
+				return 1 === (int) $site ? 'wp_' : 'wp_' . (int) $site . '_';
+			}
+		};
+		$this->user( 1, 'root', array() );
+		$this->user( 2, 'bob', array() );
+		$this->meta[2]['primary_blog']        = 2;
+		$this->meta[2]['wp_2_capabilities']   = array(
+			'editor'       => true,
+			'edit_widgets' => true,
+		);
+		$this->meta[5]['wp_capabilities']     = array( 'author' => true );
+		$this->user( 5, 'nina', array() );
+	}
+
+	public function test_a_super_admin_gets_the_administrator_policy_on_every_site(): void {
+		$this->network();
+		$settings = new Settings();
+
+		$this->assertSame( array( 'administrator' ), $settings->policy_roles( $this->users[1] ) );
+		$this->assertSame( 1, $settings->max_sessions( $this->users[1] ), 'No role on this site, still limited.' );
+		$this->assertSame( 30, $settings->idle_timeout( $this->users[1] ), 'And the idle timeout still applies.' );
+
+		$this->users[1]->roles = array( 'editor' );
+		$this->assertSame( 1, $settings->max_sessions( $this->users[1] ), 'The same policy wherever they are.' );
+	}
+
+	public function test_a_user_with_no_role_here_gets_the_policy_of_their_primary_site(): void {
+		$this->network();
+		$settings = new Settings();
+
+		$this->assertSame( array( 'editor' ), $settings->policy_roles( $this->users[2] ), 'Only roles, not capabilities given directly.' );
+		$this->assertSame( 3, $settings->max_sessions( $this->users[2] ) );
+		$this->assertSame( array( 'author' ), $settings->policy_roles( $this->users[5] ), 'No primary site: the main site.' );
+
+		$this->users[2]->roles = array( 'author' );
+		$this->assertSame( array( 'author' ), $settings->policy_roles( $this->users[2] ), 'A role on this site wins.' );
+	}
+
+	public function test_the_policy_roles_are_filterable_and_a_single_site_is_unchanged(): void {
+		$settings = new Settings();
+		$this->assertSame( array(), $settings->policy_roles( new \WP_User( 9, 'nobody', array() ) ) );
+
+		Filters\expectApplied( 'axle_sessions_policy_roles' )->once()->andReturn( array( 'editor', '' ) );
+		$this->assertSame( array( 'editor' ), $settings->policy_roles( new \WP_User( 9, 'nobody', array() ) ) );
 	}
 
 	public function test_the_max_sessions_filter_gets_the_user_and_cannot_go_negative(): void {

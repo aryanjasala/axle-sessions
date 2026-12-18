@@ -17,6 +17,7 @@ use AryanX\Axle\Sessions\Pruner;
 use AryanX\Axle\Sessions\Sessions;
 use AryanX\Axle\Sessions\Settings;
 use AryanX\Axle\Sessions\SharedLogins;
+use Brain\Monkey\Actions;
 use Brain\Monkey\Functions;
 
 require_once dirname( __DIR__ ) . '/Stubs/sessions.php';
@@ -55,6 +56,13 @@ abstract class SessionTestCase extends TestCase {
 	 */
 	protected $token = '';
 
+	/**
+	 * Callbacks added to the actions a test listens to, so it can run them the way WordPress would.
+	 *
+	 * @var array<string, callable[]>
+	 */
+	protected $hooks = array();
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -62,6 +70,7 @@ abstract class SessionTestCase extends TestCase {
 		$this->users        = array();
 		$this->current_user = 0;
 		$this->token        = '';
+		$this->hooks        = array();
 		\WP_User_Query::$queue = array();
 		\WP_User_Query::$made  = array();
 
@@ -141,6 +150,33 @@ abstract class SessionTestCase extends TestCase {
 				return number_format( (float) $number );
 			}
 		);
+	}
+
+	/**
+	 * Keeps the callbacks added to these actions from now on, for fire().
+	 *
+	 * @param string ...$names Action names.
+	 */
+	protected function listen( string ...$names ): void {
+		foreach ( $names as $name ) {
+			Actions\expectAdded( $name )->zeroOrMoreTimes()->whenHappen(
+				function ( $callback ) use ( $name ) {
+					$this->hooks[ $name ][] = $callback;
+				}
+			);
+		}
+	}
+
+	/**
+	 * Runs the callbacks listen() kept for an action, as do_action() would.
+	 *
+	 * @param string $name    Action name.
+	 * @param mixed  ...$args Arguments.
+	 */
+	protected function fire( string $name, ...$args ): void {
+		foreach ( $this->hooks[ $name ] ?? array() as $callback ) {
+			$callback( ...$args );
+		}
 	}
 
 	/**
