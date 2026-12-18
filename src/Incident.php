@@ -241,7 +241,7 @@ final class Incident {
 
 		// The person running the job keeps their own application passwords: they may be how the job is being run.
 		if ( $job['app_passwords'] && $user_id !== (int) $job['by'] && $user_id !== (int) $job['keep'] ) {
-			$revoked = AppPasswords::revoke_for_user( $user_id, 'incident' );
+			$revoked = AppPasswords::revoke_for_user( $user_id, 'incident', 0, (int) $job['started'] );
 			if ( $revoked ) {
 				++$job['app_users'];
 				$job['app_revoked'] += count( $revoked );

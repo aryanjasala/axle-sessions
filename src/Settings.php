@@ -74,12 +74,36 @@ final class Settings {
 	private const LAST_SEEN_INTERVAL = 300;
 
 	/**
+	 * Settings that stand in for the saved ones, for a preview. Null reads what is saved.
+	 *
+	 * @var array|null
+	 */
+	private ?array $proposed = null;
+
+	/**
+	 * A copy that works as if these changes were saved, without saving anything.
+	 *
+	 * Used to see what a policy would do before it takes effect.
+	 *
+	 * @param array $changes Setting name => value, as save() takes them.
+	 * @return Settings
+	 */
+	public function with( array $changes ): Settings {
+		$saved = get_site_option( self::OPTION, array() );
+		$copy  = clone $this;
+
+		$copy->proposed = array_merge( is_array( $saved ) ? $saved : array(), array_intersect_key( $changes, self::DEFAULTS ) );
+
+		return $copy;
+	}
+
+	/**
 	 * All settings, with defaults filled in.
 	 *
 	 * @return array{policies: array<string, array<string, int>>, shared: array<string, string>, limit_mode: string, device_swap: bool, new_device_email: bool, device_days: int, mask_ip: bool, not_me: bool, not_me_scope: string, history_days: int}
 	 */
 	public function all(): array {
-		$saved = get_site_option( self::OPTION, array() );
+		$saved = $this->proposed ?? get_site_option( self::OPTION, array() );
 		$all   = array_merge( self::DEFAULTS, is_array( $saved ) ? array_intersect_key( $saved, self::DEFAULTS ) : array() );
 
 		$policies = array();

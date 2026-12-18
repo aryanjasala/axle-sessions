@@ -135,6 +135,26 @@ How it stays safe:
 - It only applies to the sign-in form on wp-login.php. A login that skips the form is still refused as before.
 - Turn it off with **Let a refused person sign out one of their other devices to get in**, `wp axle-sessions settings --device-swap=off` or the `axle_sessions_device_swap_enabled` filter. For accounts the rule allows without Two Factor (ordinary users), a stolen password alone can end one of their devices to get in. The owner still gets the new device email and the ended device shows "signed out from another device".
 
+## Undo for revoked application passwords
+
+"This wasn't me" and "Sign everyone out" revoke application passwords through core's own delete call. Before each one goes, the plugin keeps the stored item (uuid, name, hash, dates, last IP, never a secret, which nobody has) in the `axle_sessions_app_vault` user meta for 7 days. **Users > Sessions** then lists them under "Revoked application passwords you can restore", with the last use and last IP address of each key.
+
+Restore writes the item back into the account's own `_application_passwords` list, so the same secret works again. It does not call core's creation hooks, so no "Application Password Created" email goes out and no new "This wasn't me" link is made.
+
+A key created after the start of the reported session (or of the incident) may be the intruder's. It is flagged "Made after the report" and is never restored by "Restore all": it needs its own button, or `--include-flagged` on the command line. A key someone reported through the application password email is always flagged. The hourly clean-up removes entries after 7 days. Erasing a user's data removes theirs.
+
+## What the reported session changed
+
+While a browser session is signed in, the plugin lists a short set of security changes it makes, in the `axle_sessions_journal` user meta of the account the session belongs to, tagged with the session handle: an email address (before and after), a role change, a new account, a new application password, a plugin turned on, a change to `admin_email`, `users_can_register` or `default_role`, and Two Factor's provider settings. Requests with an application password, WP-CLI and cron have no session and are not listed. Entries are kept 30 days, 100 per account.
+
+Each report on **Users > Sessions** lists the changes of the reported session. **Review and put back** opens a preview that says what will happen. Put back is refused with the reason when the value changed again since (a later change is never overwritten), when the person pressing it may not edit that account or setting, when a new account has posts, or when a key is already gone. A key put back is revoked into the vault, so it can be restored. Put back is not listed as a new change.
+
+## Preview who a policy affects
+
+On the Policies tab, **Preview who this affects** applies the policies in the form to every signed-in user without saving or ending anything. It uses the same rules as the real thing: the most generous value across a user's roles, per-site roles on multisite, idle timeouts against each session's last activity, evict against refuse, and whether a refused person gets the device list. It reports only what changes: sessions that would end now for being idle (and are not idle under the saved policy), people who would lose their oldest session at the next sign-in, people who would be refused, and those refused with no device list to sign out another device.
+
+The scan runs in slices of a few seconds with **Keep scanning**, like "Sign everyone out", and the result is kept for an hour in the `axle_sessions_preview` user meta of the person looking. **Save anyway** saves the previewed settings.
+
 ## Actions other plugins can listen to
 
 Elevate and Axle Agent Approvals close their own doors from these:
@@ -167,11 +187,30 @@ Elevate and Axle Agent Approvals close their own doors from these:
 - `wp axle-sessions sign-out-everyone [--keep-user=<user>] [--exclude-roles=<roles>] [--require-new-passwords] [--keep-app-passwords] [--yes]`: revokes application passwords unless `--keep-app-passwords`.
 - `wp axle-sessions settings --device-swap=<on|off>`.
 - `wp axle-sessions reports` has an `app_passwords` column, and a `kind` column (`sign_in` or `app_password`).
+- `wp axle-sessions revoked-keys [--for=<user>] [--format=<format>]`: lists revoked application passwords that can still be restored.
+- `wp axle-sessions restore-key <user> [<uuid>] [--include-flagged]`: restores one key, or every key that is not flagged.
+- `wp axle-sessions changes <user> [--handle=<handle>]`: lists the security changes a session made.
+- `wp axle-sessions put-back <user> <id> [--yes]`: shows what Put back does, then does it. Run it with `--user=<administrator>`.
+- `wp axle-sessions policy-preview [--role=<role>] [--max-sessions=<n>] [--idle-minutes=<n>] [--limit-mode=<mode>] [--device-swap=<on|off>]`: shows whom a policy would affect, without saving it.
 
 ## Hooks
 
 | Hook | Type | Use |
 | --- | --- | --- |
+| `axle_sessions_app_vault_days` | filter | `( int $days )`. Days a revoked application password can be restored. Default 7, 0 to 30. 0 keeps nothing |
+| `axle_sessions_app_vault_screen_limit` | filter | `( int $limit )`. Accounts with revoked keys the Sessions screen looks at. Default 200, 10 to 2000 |
+| `axle_sessions_can_restore_keys` | filter | `( bool $allowed, int $user_id )`. Whether the current user may restore that account's revoked keys. Default: may see and end its sessions |
+| `axle_sessions_app_password_restored` | action | `( int $user_id, array $row, string $context, bool $flagged )`. A revoked key was put back. `$row` has `uuid`, `name`, `created`, `last_used` |
+| `axle_sessions_journal_options` | filter | `( string[] $options )`. Options whose change is listed for the session that made it. Default `admin_email`, `users_can_register`, `default_role` |
+| `axle_sessions_journal_meta` | filter | `( string[] $keys )`. User meta keys whose change is listed. Default Two Factor's provider settings |
+| `axle_sessions_journal_entry` | filter | `( array|false $entry, int $actor )`. A change before it is listed. Return false to leave it out |
+| `axle_sessions_journal_days` | filter | `( int $days )`. Days a listed change is kept. Default 30, 1 to 365 |
+| `axle_sessions_journal_max` | filter | `( int $max )`. Changes kept per account. Default 100, 10 to 500 |
+| `axle_sessions_journal_recorded` | action | `( array $entry, int $actor )`. A change was listed for its session |
+| `axle_sessions_can_put_back` | filter | `( bool $allowed, array $entry )`. Whether the current user may put a listed change back, on top of the per-account checks |
+| `axle_sessions_change_put_back` | action | `( array $entry, int $actor )`. A listed change was put back |
+| `axle_sessions_policy_preview_slice` | filter | `( int $size )`. Signed-in users one slice of the policy preview looks at. Default 100, 10 to 1000 |
+| `axle_sessions_policy_previewed` | action | `( array $state )`. A preview looked at every signed-in user. `$state` has `scanned`, `sessions`, `idle`, `idle_by`, `evicted`, `refused`, `no_way`, `rows` and `more` |
 | `axle_sessions_capability` | filter | `( string $capability )`. Who may see everyone's sessions and sign other people out. Default `edit_users`; `list_users` is needed as well, and `edit_user` for the person being signed out |
 | `axle_sessions_settings_capability` | filter | `( string $capability )`. Who may change the policies. Default `manage_options`, or `manage_network_options` on multisite |
 | `axle_sessions_policy_roles` | filter | `( string[] $roles, WP_User $user )`. The roles whose policies apply. Default the user's roles; on multisite `administrator` for super admins, and the roles on the primary site for a user with no role on the current one |
@@ -307,6 +346,10 @@ wp axle-sessions settings [--not-me=on|off] [--not-me-scope=all|session] [--hist
 | `axle_sessions_not_me` user meta | Hashes of "This wasn't me" links with what each is for (the session handle, or the application password and where it was made), the address the email went to, and the expiry. 5 at most, removed when used or expired |
 | `axle_sessions_not_me_events` option | The last 50 reports (not autoloaded) |
 | `axle_sessions_incidents` option | The last 20 runs of Sign everyone out (not autoloaded) |
+| `axle_sessions_app_vault` user meta | Application passwords revoked by this plugin, kept 7 days so they can be restored: the stored item with its hash, never a secret |
+| `axle_sessions_journal` user meta | Security changes a browser session made (email, role, new account, new key, plugin turned on, Two Factor, a few settings) with the values before and after, tagged with the session handle. 30 days, 100 at most |
+| `axle_sessions_preview` user meta | The policy preview a person is looking at, for up to an hour |
+| `axle_sessions_vault_cursor` option (network option on multisite) | Where the clean-up of revoked keys carries on |
 | `axle_sessions_prune_cursor` option (network option on multisite) | Where the hourly clean-up carries on |
 
 The `axle_sessions_prune` cron event runs hourly, on the main site of a network. Each run looks at 500 users with sessions, removes expired ones (core only does that when the user signs in again) and signs out idle ones.
