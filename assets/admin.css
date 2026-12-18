@@ -226,3 +226,86 @@
 .axle-sessions-page .axle-sessions-report-table td a {
 	text-decoration: underline;
 }
+
+/* Policy preview and Undo cards. */
+.axle-sessions-page .axle-sessions-preview-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-block-start: 12px;
+}
+
+.axle-sessions-page .axle-sessions-preview-actions form {
+	margin: 0;
+}
+
+.axle-sessions-page .axle-sessions-changes {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.axle-sessions-page .axle-sessions-changes li {
+	margin: 0 0 8px;
+}
+
+.axle-sessions-page .axle-sessions-changes form {
+	display: inline;
+}
+
+.axle-sessions-page .axle-sessions-putback dl {
+	margin: 0 0 12px;
+}
+
+.axle-sessions-page .axle-sessions-putback dt {
+	font-weight: 600;
+}
+
+.axle-sessions-page .axle-sessions-putback dd {
+	margin: 0 0 8px;
+}
+
+/* Small screens: one card per revoked key and per person in a preview. */
+@media screen and (max-width: 782px) {
+	.axle-sessions-key-table thead,
+	.axle-sessions-preview-table thead {
+		display: none;
+	}
+
+	.axle-sessions-key-table,
+	.axle-sessions-key-table tbody,
+	.axle-sessions-key-table tr,
+	.axle-sessions-key-table th,
+	.axle-sessions-key-table td,
+	.axle-sessions-preview-table,
+	.axle-sessions-preview-table tbody,
+	.axle-sessions-preview-table tr,
+	.axle-sessions-preview-table th,
+	.axle-sessions-preview-table td {
+		display: block;
+		width: auto;
+		box-sizing: border-box;
+	}
+
+	.axle-sessions-key-table tr,
+	.axle-sessions-preview-table tr {
+		padding: 8px 0;
+		border-bottom: 1px solid var(--axle-neutral-bg);
+	}
+
+	.axle-sessions-key-table td[data-colname],
+	.axle-sessions-preview-table td[data-colname] {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 12px;
+		padding: 4px 8px;
+	}
+
+	.axle-sessions-key-table td[data-colname]::before,
+	.axle-sessions-preview-table td[data-colname]::before {
+		content: attr(data-colname);
+		color: var(--axle-muted);
+		font-weight: 600;
+	}
+}

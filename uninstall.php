@@ -16,8 +16,8 @@ defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
  * @return array{options: string[], user_meta: string[], events: string[]}
  */
 function axle_sessions_stored_names(): array {
-	$options   = array( 'settings', 'prune_cursor', 'history_cursor', 'not_me_events', 'incidents', 'db_version' );
-	$user_meta = array( 'devices', 'shared', 'history', 'not_me', 'swap', 'hide_steps' );
+	$options   = array( 'settings', 'prune_cursor', 'history_cursor', 'not_me_events', 'incidents', 'vault_cursor', 'db_version' );
+	$user_meta = array( 'devices', 'shared', 'history', 'not_me', 'swap', 'hide_steps', 'app_vault', 'journal', 'preview' );
 	$events    = array( 'prune' );
 	$names     = array(
 		'options'   => array(),
@@ -83,7 +83,8 @@ if ( is_multisite() ) {
 }
 
 // Device memory for the new device email, shared login flags, sign-in history, "This wasn't me" links,
-// a pending "sign out another device" step and the dismissed "Get started" card are user meta, shared across a network.
+// a pending "sign out another device" step, the dismissed "Get started" card, revoked application passwords kept for Undo,
+// the list of changes each session made and a policy preview in progress are user meta, shared across a network.
 foreach ( axle_sessions_stored_names()['user_meta'] as $axle_sessions_meta_key ) {
 	delete_metadata( 'user', 0, $axle_sessions_meta_key, '', true );
 }

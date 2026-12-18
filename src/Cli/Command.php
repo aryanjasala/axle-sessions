@@ -7,10 +7,14 @@
 
 namespace AryanX\Axle\Sessions\Cli;
 
+use AryanX\Axle\Sessions\AppPasswordVault;
 use AryanX\Axle\Sessions\History;
 use AryanX\Axle\Sessions\Incident;
+use AryanX\Axle\Sessions\Journal;
 use AryanX\Axle\Sessions\NotMe;
+use AryanX\Axle\Sessions\PolicyPreview;
 use AryanX\Axle\Sessions\Pruner;
+use AryanX\Axle\Sessions\PutBack;
 use AryanX\Axle\Sessions\Sessions;
 use AryanX\Axle\Sessions\Settings;
 use AryanX\Axle\Sessions\SharedLogins;
@@ -74,17 +78,44 @@ final class Command {
 	private Incident $incident;
 
 	/**
+	 * The journal of security changes per session.
+	 *
+	 * @var Journal|null
+	 */
+	private ?Journal $journal;
+
+	/**
+	 * Put back.
+	 *
+	 * @var PutBack|null
+	 */
+	private ?PutBack $put_back;
+
+	/**
+	 * The dry run of a policy change.
+	 *
+	 * @var PolicyPreview|null
+	 */
+	private ?PolicyPreview $preview;
+
+	/**
 	 * Sets up the command.
 	 *
-	 * @param Settings     $settings Saved settings.
-	 * @param Sessions     $sessions Session store.
-	 * @param Pruner       $pruner   The clean-up.
-	 * @param SharedLogins $shared   Shared login detection.
-	 * @param History      $history  Sign-in history.
-	 * @param NotMe        $not_me   "This wasn't me" reports.
-	 * @param Incident     $incident "Sign everyone out".
+	 * @param Settings           $settings Saved settings.
+	 * @param Sessions           $sessions Session store.
+	 * @param Pruner             $pruner   The clean-up.
+	 * @param SharedLogins       $shared   Shared login detection.
+	 * @param History            $history  Sign-in history.
+	 * @param NotMe              $not_me   "This wasn't me" reports.
+	 * @param Incident           $incident "Sign everyone out".
+	 * @param Journal|null       $journal  The journal of security changes per session.
+	 * @param PutBack|null       $put_back Put back.
+	 * @param PolicyPreview|null $preview  The dry run of a policy change.
 	 */
-	public function __construct( Settings $settings, Sessions $sessions, Pruner $pruner, SharedLogins $shared, History $history, NotMe $not_me, Incident $incident ) {
+	public function __construct( Settings $settings, Sessions $sessions, Pruner $pruner, SharedLogins $shared, History $history, NotMe $not_me, Incident $incident, ?Journal $journal = null, ?PutBack $put_back = null, ?PolicyPreview $preview = null ) {
+		$this->journal  = $journal;
+		$this->put_back = $put_back;
+		$this->preview  = $preview;
 		$this->settings = $settings;
 		$this->sessions = $sessions;
 		$this->pruner   = $pruner;
@@ -600,6 +631,283 @@ final class Command {
 		foreach ( $all as $key => $value ) {
 			\WP_CLI::line( str_pad( $key . ':', 18 ) . ( is_bool( $value ) ? ( $value ? 'on' : 'off' ) : ( is_array( $value ) ? (string) wp_json_encode( $value ) : $value ) ) );
 		}
+	}
+
+	/**
+	 * Lists revoked application passwords that can still be restored.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--for=<user>]
+	 * : Only this user: ID, login or email address.
+	 *
+	 * [--format=<format>]
+	 * : table, csv, json, yaml, ids or count.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-sessions revoked-keys --for=admin
+	 *
+	 * @subcommand revoked-keys
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function revoked_keys( array $args, array $assoc_args ): void {
+		$only = isset( $assoc_args['for'] ) ? $this->user_id( (string) $assoc_args['for'] ) : 0;
+		$rows = array();
+		foreach ( AppPasswordVault::all_entries( false ) as $row ) {
+			if ( $only > 0 && (int) $row['user'] !== $only ) {
+				continue;
+			}
+			$user   = get_userdata( (int) $row['user'] );
+			$rows[] = array(
+				'uuid'          => $row['uuid'],
+				'user'          => $user ? $user->user_login : (string) $row['user'],
+				'name'          => $row['name'],
+				'revoked'       => gmdate( 'Y-m-d H:i:s', (int) $row['revoked'] ),
+				'restore_until' => gmdate( 'Y-m-d H:i:s', (int) $row['expires'] ),
+				'last_ip'       => $row['last_ip'],
+				'flagged'       => $row['suspect'] ? 'yes' : 'no',
+			);
+		}
+
+		\WP_CLI\Utils\format_items( (string) ( $assoc_args['format'] ?? 'table' ), $rows, array( 'uuid', 'user', 'name', 'revoked', 'restore_until', 'last_ip', 'flagged' ) );
+	}
+
+	/**
+	 * Restores revoked application passwords, with the same secret.
+	 *
+	 * Without a UUID every key of the user that is not flagged comes back. A flagged key
+	 * was made after a reported sign-in started and may belong to the intruder: restore
+	 * it by its UUID with --include-flagged.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <user>
+	 * : ID, login or email address.
+	 *
+	 * [<uuid>]
+	 * : One key.
+	 *
+	 * [--include-flagged]
+	 * : Allow a flagged key. Needs a UUID.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-sessions restore-key admin
+	 *
+	 * @subcommand restore-key
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function restore_key( array $args, array $assoc_args ): void {
+		$user_id = $this->user_id( (string) $args[0] );
+
+		if ( isset( $args[1] ) ) {
+			$result = AppPasswordVault::restore( $user_id, (string) $args[1], isset( $assoc_args['include-flagged'] ) );
+			if ( $result instanceof \WP_Error ) {
+				\WP_CLI::error( $result->get_error_message() );
+			}
+			\WP_CLI::success( 'Restored "' . $result['name'] . '".' );
+			return;
+		}
+
+		$back = AppPasswordVault::restore_safe( $user_id );
+		\WP_CLI::success( sprintf( 'Restored %d application password(s).', count( $back ) ) );
+	}
+
+	/**
+	 * Lists the security changes a session made, from the journal.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <user>
+	 * : The user whose session made them: ID, login or email address.
+	 *
+	 * [--handle=<handle>]
+	 * : Only this session.
+	 *
+	 * [--format=<format>]
+	 * : table, csv, json, yaml, ids or count.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-sessions changes admin
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function changes( array $args, array $assoc_args ): void {
+		if ( null === $this->journal ) {
+			\WP_CLI::error( 'The journal is not available.' );
+		}
+
+		$rows = array();
+		foreach ( $this->journal->entries( $this->user_id( (string) $args[0] ), (string) ( $assoc_args['handle'] ?? '' ) ) as $entry ) {
+			$rows[] = array(
+				'id'       => (string) $entry['id'],
+				'time'     => gmdate( 'Y-m-d H:i:s', (int) $entry['time'] ),
+				'change'   => PutBack::describe( $entry ),
+				'session'  => (string) $entry['handle'],
+				'put_back' => ! empty( $entry['done'] ) ? 'yes' : 'no',
+			);
+		}
+
+		\WP_CLI\Utils\format_items( (string) ( $assoc_args['format'] ?? 'table' ), $rows, array( 'id', 'time', 'change', 'session', 'put_back' ) );
+	}
+
+	/**
+	 * Puts back a change a session made. Shows what it will do first.
+	 *
+	 * Run it with `--user=<administrator>`: each kind of change is checked against what
+	 * that administrator may do to the account or setting it touches.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <user>
+	 * : The user whose session made the change.
+	 *
+	 * <id>
+	 * : The change's ID, from `changes`.
+	 *
+	 * [--yes]
+	 * : Do not ask first.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-sessions put-back admin 3f9a1c0d2b --user=1
+	 *
+	 * @subcommand put-back
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function put_back( array $args, array $assoc_args ): void {
+		if ( null === $this->put_back ) {
+			\WP_CLI::error( 'Put back is not available.' );
+		}
+
+		$actor   = $this->user_id( (string) $args[0] );
+		$preview = $this->put_back->preview( $actor, (string) $args[1] );
+		if ( null === $preview ) {
+			\WP_CLI::error( 'That change is not listed.' );
+		}
+		if ( ! $preview['ok'] ) {
+			\WP_CLI::error( $preview['reason'] );
+		}
+
+		\WP_CLI::line( $preview['will'] );
+		\WP_CLI::confirm( 'Put it back?', $assoc_args );
+
+		$result = $this->put_back->apply( $actor, (string) $args[1] );
+		if ( $result instanceof \WP_Error ) {
+			\WP_CLI::error( $result->get_error_message() );
+		}
+		\WP_CLI::success( 'Put back.' );
+	}
+
+	/**
+	 * Shows whom a policy would sign out or refuse, without saving it.
+	 *
+	 * Takes the same values as `set-policy` and `settings`, and applies them to the saved
+	 * ones for the preview only. Reports sessions that would end now for being idle, and who
+	 * would lose a session or be refused at the next sign-in.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--role=<role>]
+	 * : The role whose policy changes. Needed for the policy values below.
+	 *
+	 * [--max-sessions=<number>]
+	 * : Sessions at once.
+	 *
+	 * [--idle-minutes=<minutes>]
+	 * : Sign out after this many idle minutes.
+	 *
+	 * [--limit-mode=<mode>]
+	 * : evict_oldest or block.
+	 *
+	 * [--device-swap=<on|off>]
+	 * : Let a refused person end one of their other devices.
+	 *
+	 * [--format=<format>]
+	 * : table, csv, json or yaml, for the people affected.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-sessions policy-preview --role=administrator --max-sessions=1 --limit-mode=block
+	 *
+	 * @subcommand policy-preview
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function policy_preview( array $args, array $assoc_args ): void {
+		if ( null === $this->preview ) {
+			\WP_CLI::error( 'The preview is not available.' );
+		}
+
+		$changes = array();
+		$role    = isset( $assoc_args['role'] ) ? sanitize_key( (string) $assoc_args['role'] ) : '';
+		if ( '' !== $role ) {
+			if ( ! wp_roles()->is_role( $role ) ) {
+				\WP_CLI::error( "There is no role called {$role}." );
+			}
+			$policy = $this->settings->policy( $role );
+			foreach ( array_keys( Settings::POLICY_DEFAULTS ) as $key ) {
+				$flag = str_replace( '_', '-', $key );
+				if ( isset( $assoc_args[ $flag ] ) ) {
+					$policy[ $key ] = (int) $assoc_args[ $flag ];
+				}
+			}
+			$policies            = $this->settings->get( 'policies' );
+			$policies[ $role ]   = Settings::sanitize_policy( $policy );
+			$changes['policies'] = $policies;
+		}
+		if ( isset( $assoc_args['limit-mode'] ) ) {
+			if ( ! in_array( $assoc_args['limit-mode'], Settings::LIMIT_MODES, true ) ) {
+				\WP_CLI::error( '--limit-mode must be evict_oldest or block.' );
+			}
+			$changes['limit_mode'] = (string) $assoc_args['limit-mode'];
+		}
+		if ( isset( $assoc_args['device-swap'] ) ) {
+			$changes['device_swap'] = in_array( strtolower( (string) $assoc_args['device-swap'] ), array( 'on', '1', 'yes', 'true' ), true );
+		}
+
+		$state = $this->preview->run_all( $changes );
+		$rows  = array();
+		foreach ( $state['rows'] as $row ) {
+			$rows[] = array(
+				'user'                            => $row['login'],
+				'idle_sessions_ended'             => $row['ends'],
+				'oldest_signed_out_at_next_login' => $row['evict'] ? 'yes' : 'no',
+				'refused_at_next_login'           => $row['refused'] ? 'yes' : 'no',
+				'no_device_list'                  => $row['no_way'] ? 'yes' : 'no',
+			);
+		}
+
+		\WP_CLI\Utils\format_items( (string) ( $assoc_args['format'] ?? 'table' ), $rows, array( 'user', 'idle_sessions_ended', 'oldest_signed_out_at_next_login', 'refused_at_next_login', 'no_device_list' ) );
+		\WP_CLI::line(
+			sprintf(
+				'%d idle session(s) would end, %d user(s) would lose their oldest session and %d would be refused at the next sign-in (%d with no device list). Looked at %d signed-in user(s). Nothing was changed.',
+				$state['idle'],
+				$state['evicted'],
+				$state['refused'],
+				$state['no_way'],
+				$state['scanned']
+			)
+		);
 	}
 
 	/**

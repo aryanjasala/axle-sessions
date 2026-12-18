@@ -10,6 +10,7 @@ namespace AryanX\Axle\Sessions;
 use AryanX\Axle\Sessions\Admin\ProfileSessions;
 use AryanX\Axle\Sessions\Admin\SessionsPage;
 use AryanX\Axle\Sessions\Admin\SettingsPage;
+use AryanX\Axle\Sessions\Admin\Undo;
 use AryanX\Axle\Sessions\Admin\UsersColumn;
 use AryanX\Axle\Sessions\Cli\Command;
 use AryanX\Axle\Sessions\Health\SiteHealth;
@@ -185,7 +186,11 @@ final class Plugin {
 	private function register(): void {
 		( new Upgrade() )->register();
 
-		$policies = new SettingsPage( $this->settings );
+		$journal  = new Journal( $this->sessions );
+		$put_back = new PutBack( $journal );
+		$preview  = new PolicyPreview( $this->settings, $this->sessions );
+		$undo     = new Undo( $journal, $put_back );
+		$policies = new SettingsPage( $this->settings, $preview );
 		$services = array(
 			$this->sessions,
 			$this->history,
@@ -197,10 +202,12 @@ final class Plugin {
 			$this->devices,
 			$this->shared,
 			$this->pruner,
-			new Privacy( $this->settings, $this->sessions, $this->devices, $this->shared, $this->history, $this->not_me ),
+			new Privacy( $this->settings, $this->sessions, $this->devices, $this->shared, $this->history, $this->not_me, $journal ),
 			new ProfileSessions( $this->sessions, $this->shared, $this->history, $this->not_me ),
 			$policies,
-			new SessionsPage( $this->settings, $this->sessions, $this->shared, $this->not_me, $this->incident, $policies ),
+			( new SessionsPage( $this->settings, $this->sessions, $this->shared, $this->not_me, $this->incident, $policies ) )->with_undo( $undo ),
+			$journal,
+			$undo,
 			new UsersColumn( $this->sessions ),
 			new SiteHealth( $this->settings, $this->sessions, $this->not_me ),
 		);
@@ -210,7 +217,7 @@ final class Plugin {
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			\WP_CLI::add_command( 'axle-sessions', new Command( $this->settings, $this->sessions, $this->pruner, $this->shared, $this->history, $this->not_me, $this->incident ) );
+			\WP_CLI::add_command( 'axle-sessions', new Command( $this->settings, $this->sessions, $this->pruner, $this->shared, $this->history, $this->not_me, $this->incident, $journal, $put_back, $preview ) );
 		}
 	}
 }
