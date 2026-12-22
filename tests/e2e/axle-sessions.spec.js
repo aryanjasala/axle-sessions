@@ -701,7 +701,7 @@ test.describe( 'Axle Sessions', () => {
 		expect( mail().pop().message ).not.toContain( 'axle_sessions_not_me' );
 
 		// Too many wrong keys from one address slow down.
-		const bad = '/wp-login.php?action=axle_sessions_not_me&axle_sessions_key=3.' + 'b'.repeat( 48 );
+		const bad = '/wp-login.php?action=axle_sessions_not_me&axle_sessions_key=' + id( 'alice' ) + '.' + 'b'.repeat( 48 );
 		for ( let i = 0; i < 10; i++ ) {
 			expect( ( await request.get( bad ) ).status() ).toBe( 404 );
 		}
@@ -1265,12 +1265,12 @@ test.describe( 'Axle Sessions', () => {
 		const second = await open( browser, 'alice', FIREFOX, '198.51.100.77' );
 		await expect( second.page ).toHaveURL( /action=axle_sessions_devices/ );
 		// Wrong tries from this network have used up its allowance.
-		const counter = `'axle_sessions_sw_' . substr( hash_hmac( 'sha256', '198.51.100.77', wp_salt( 'auth' ) ), 0, 32 )`;
+		const counter = `'axle_sessions_sw_' . substr( hash_hmac( 'sha256', '198.51.100.77|${ id( 'alice' ) }', wp_salt( 'auth' ) ), 0, 32 )`;
 		wpEval( `set_transient( ${ counter }, 99, 900 );` );
 		try {
 			const limited = await second.page.goto( '/wp-login.php?action=axle_sessions_devices' );
 			expect( limited.status() ).toBe( 429 );
-			await expect( second.page.locator( '#login' ) ).toContainText( 'Too many attempts from this network' );
+			await expect( second.page.locator( '#login' ) ).toContainText( 'Too many tries' );
 			expect( ( await second.context.cookies() ).some( ( c ) => c.name.startsWith( 'axle_sessions_swap_' ) ) ).toBe( true );
 		} finally {
 			wpEval( `delete_transient( ${ counter } );` );
@@ -1444,14 +1444,14 @@ test.describe( 'Axle Sessions', () => {
 
 			wp( 'axle-sessions', 'sign-out-everyone', '--keep-user=admin', '--yes' );
 			expect( ( await key.call( 'GET', '/wp/v2/users/me' ) ).status ).toBe( 401 );
-			expect( JSON.parse( wp( 'axle-sessions', 'revoked-keys', '--for=alice', '--format=json' ) ) ).toMatchObject( [ { name: 'Payment webhook', flagged: 'no' } ] );
+			expect( JSON.parse( wp( 'axle-sessions', 'revoked-keys', '--for=alice', '--format=json' ) ) ).toMatchObject( [ { name: 'Payment webhook', flagged: 'yes' } ] );
 
 			await page.goto( SESSIONS );
 			const card = page.locator( '.axle-sessions-keys' );
 			await expect( card ).toContainText( 'Revoked application passwords you can restore' );
 			await expect( card ).toContainText( 'Payment webhook' );
 			const mailBefore = mail().length;
-			await card.getByRole( 'button', { name: /^Restore Payment webhook/ } ).click();
+			await card.getByRole( 'button', { name: /^Restore it anyway Payment webhook/ } ).click();
 			await expect( page.locator( '.axle-sessions-notice' ) ).toContainText( '1 application password is back' );
 
 			// The same secret works again, and core sent no new "Application Password Created" email.

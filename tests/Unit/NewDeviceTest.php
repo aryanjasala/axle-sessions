@@ -129,7 +129,7 @@ final class NewDeviceTest extends SessionTestCase {
 		$this->devices()->check( $user, $this->login( self::IPHONE, '198.51.100.1' ) );
 		$this->assertSame( array(), $this->sent );
 
-		$this->devices()->check( $user, $this->login( self::IPHONE, '198.51.100.2' ) );
+		$this->devices()->check( $user, $this->login( self::IPHONE, '192.0.2.2' ) );
 		$this->assertSame( 'security@example.com', $this->sent[0]['to'] );
 	}
 

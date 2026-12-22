@@ -232,6 +232,19 @@ final class PutBack {
 						);
 					}
 				}
+				// Someone who may not hand out a role must not hand it back either.
+				if ( ! function_exists( 'get_editable_roles' ) && defined( 'ABSPATH' ) ) {
+					require_once ABSPATH . 'wp-admin/includes/user.php';
+				}
+				$editable = function_exists( 'get_editable_roles' ) ? get_editable_roles() : array();
+				foreach ( (array) $entry['before'] as $role ) {
+					if ( ! isset( $editable[ (string) $role ] ) ) {
+						return array(
+							'reason' => __( 'You are not allowed to give that role.', 'axle-sessions' ),
+							'will'   => '',
+						);
+					}
+				}
 
 				return array_merge( $none, array( 'will' => sprintf( /* translators: 1: user login, 2: roles. */ __( 'The role of %1$s goes back to %2$s.', 'axle-sessions' ), $target->user_login, self::show( $entry['before'] ) ) ) );
 

@@ -148,12 +148,17 @@ final class SettingsPage implements Service {
 		$settings = $shown->all();
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only value set by our own redirect.
 		$saved = isset( $_GET['axle_sessions_saved'] );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only value set by our own redirect.
+		$stale = isset( $_GET['axle_sessions_stale'] );
 		?>
 		<div class="axle-sessions-settings">
 			<p class="axle-intro"><?php esc_html_e( 'Set how many sessions each role may have and how long they last, and choose what happens when an account looks shared.', 'axle-sessions' ); ?></p>
 
 			<?php if ( $saved ) : ?>
 				<div class="notice notice-success is-dismissible axle-sessions-notice"><p><?php esc_html_e( 'Settings saved.', 'axle-sessions' ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( $stale ) : ?>
+				<div class="notice notice-warning is-dismissible axle-sessions-notice"><p><?php esc_html_e( 'Nothing was saved. The preview was over an hour old, or the settings changed after it was made. Preview again to see what the policies would do now.', 'axle-sessions' ); ?></p></div>
 			<?php endif; ?>
 
 			<?php
@@ -247,7 +252,7 @@ final class SettingsPage implements Service {
 								<input type="number" class="small-text" min="1" max="365" id="axle-sessions-device-days" name="device_days" value="<?php echo esc_attr( (string) $settings['device_days'] ); ?>">
 								<?php esc_html_e( 'days', 'axle-sessions' ); ?>
 							</p>
-							<p class="description"><?php esc_html_e( 'A browser and IP address pair not seen on the account for that long counts as new. Only a scrambled fingerprint is kept, not the address. The first login after this is turned on is remembered without an email.', 'axle-sessions' ); ?></p>
+							<p class="description"><?php esc_html_e( 'A browser and network (the first three parts of an IPv4 address, or the first three groups of an IPv6 one) not seen on the account for that long counts as new. Only a scrambled fingerprint is kept, not the address. The first login after this is turned on is remembered without an email.', 'axle-sessions' ); ?></p>
 						</td>
 					</tr>
 					<tr>
@@ -328,11 +333,10 @@ final class SettingsPage implements Service {
 	 * Saves the form.
 	 */
 	public function handle_form(): void {
+		check_admin_referer( self::ACTION );
 		if ( ! current_user_can( Access::settings_capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to change these settings.', 'axle-sessions' ), 403 );
 		}
-
-		check_admin_referer( self::ACTION );
 
 		$changes = $this->changes_from_post();
 
@@ -420,17 +424,38 @@ final class SettingsPage implements Service {
 	/**
 	 * Keeps the preview for this person, to carry on scanning or to save what it was about.
 	 *
-	 * @param array $state The preview state.
+	 * @param array       $state The preview state.
+	 * @param string|null $base  The hash of the saved settings the preview started from. Null for the settings as they are now.
 	 */
-	private function store_preview( array $state ): void {
+	private function store_preview( array $state, ?string $base = null ): void {
 		update_user_meta(
 			get_current_user_id(),
 			self::PREVIEW_META,
 			array(
 				'time'  => time(),
+				'base'  => $base ?? $this->saved_hash(),
 				'state' => $state,
 			)
 		);
+	}
+
+	/**
+	 * Whether a stored preview is under an hour old and made from the settings as saved now.
+	 *
+	 * @param array $stored The stored preview: time, base and state.
+	 * @return bool
+	 */
+	public function preview_is_current( array $stored ): bool {
+		return (int) ( $stored['time'] ?? 0 ) >= time() - HOUR_IN_SECONDS && hash_equals( $this->saved_hash(), (string) ( $stored['base'] ?? '' ) );
+	}
+
+	/**
+	 * A hash of the settings as saved now, to tell whether they changed under a preview.
+	 *
+	 * @return string
+	 */
+	private function saved_hash(): string {
+		return hash( 'sha256', (string) wp_json_encode( $this->settings->all() ) );
 	}
 
 	/**
@@ -444,7 +469,7 @@ final class SettingsPage implements Service {
 
 		$stored = get_user_meta( get_current_user_id(), self::PREVIEW_META, true );
 		if ( is_array( $stored ) && isset( $stored['state']['changes'] ) ) {
-			$this->store_preview( $this->preview->run( (array) $stored['state'] ) );
+			$this->store_preview( $this->preview->run( (array) $stored['state'] ), (string) ( $stored['base'] ?? '' ) );
 		}
 
 		wp_safe_redirect( self::url( array( 'axle_sessions_preview' => 1 ) ) );
@@ -463,8 +488,13 @@ final class SettingsPage implements Service {
 		$stored = get_user_meta( get_current_user_id(), self::PREVIEW_META, true );
 		$args   = array();
 		if ( is_array( $stored ) && isset( $stored['state']['changes'] ) && is_array( $stored['state']['changes'] ) ) {
-			$this->settings->save( $stored['state']['changes'] );
-			$args = array( 'axle_sessions_saved' => 1 );
+			// An old preview, or one made before somebody else saved settings, would overwrite their change.
+			if ( ! $this->preview_is_current( $stored ) ) {
+				$args = array( 'axle_sessions_stale' => 1 );
+			} else {
+				$this->settings->save( $stored['state']['changes'] );
+				$args = array( 'axle_sessions_saved' => 1 );
+			}
 		}
 		delete_user_meta( get_current_user_id(), self::PREVIEW_META );
 
