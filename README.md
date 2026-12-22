@@ -53,6 +53,7 @@ WordPress already records every login: the browser, the IP address, when it star
 - **Undo for revoked application passwords**: a key revoked by "This wasn't me" or "Sign everyone out" can be restored for 7 days with the same secret, one at a time or all at once. A key made after a reported sign-in started is only restored on its own
 - **What the reported session changed**: each report lists the security changes that browser session made (an email address, a role, a new account, a new application password, a plugin turned on, Two Factor, and a few site settings), each with Put back and a preview first
 - **See whom a policy affects before you save**: Preview who this affects shows whose idle sessions would end, who would lose a session or be refused at the next sign-in, and who would have no device list, in batches, with Save anyway
+- **Check my accounts**: Users > Sessions > Check accounts lists, a slice of accounts at a time, application passwords that were never used or not used for 90 days, keys last used from a network none of the account's sessions used, and administrators signed in on several networks. Each key has a Revoke button that goes through Undo, so a wrong guess can be restored for 7 days. `wp axle-sessions check` does the same from the command line
 
 ## Install
 
