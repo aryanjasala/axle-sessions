@@ -247,7 +247,7 @@ final class SettingsPage implements Service {
 								<input type="number" class="small-text" min="1" max="365" id="axle-sessions-device-days" name="device_days" value="<?php echo esc_attr( (string) $settings['device_days'] ); ?>">
 								<?php esc_html_e( 'days', 'axle-sessions' ); ?>
 							</p>
-							<p class="description"><?php esc_html_e( 'A browser and IP address pair not seen on the account for that long counts as new. Only a scrambled fingerprint is kept, not the address. The first login after this is turned on is remembered without an email.', 'axle-sessions' ); ?></p>
+							<p class="description"><?php esc_html_e( 'A browser and network (the first three parts of an IPv4 address, or the first three groups of an IPv6 one) not seen on the account for that long counts as new. Only a scrambled fingerprint is kept, not the address. The first login after this is turned on is remembered without an email.', 'axle-sessions' ); ?></p>
 						</td>
 					</tr>
 					<tr>
