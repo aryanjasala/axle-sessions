@@ -40,6 +40,7 @@ Axle Sessions shows those sessions and lets you end them.
 * **Undo for revoked application passwords**: a key that "This wasn't me" or "Sign everyone out" revoked is kept for 7 days. Restore it from Users > Sessions and the app that used it works again with the same secret. A key made after a reported sign-in started is only restored on its own.
 * **What the reported session changed**: each "This wasn't me" report lists the security changes that browser session made (an email address, a role, a new account, a new application password, a plugin turned on, Two Factor, and a few site settings). Each has Put back, with a preview first. A change that was changed again since is left alone.
 * **See whom a policy affects before you save**: on the Policies tab, Preview who this affects shows whose idle sessions would end, who would lose a session or be refused at their next sign-in, and who would have no device list. Nothing is saved or ended until you choose Save anyway.
+* **Approve new sign-ins** (off by default): a sign-in from a browser or network the account has not used waits on a page that checks every few seconds. A browser that is already signed in gets Approve and Deny in the admin bar and on its profile. Denied, or unanswered for 5 minutes, it ends. An account with no other signed-in browser is not held.
 * **Shortened IP addresses**, if you would rather not store the full address.
 * A **Site Health** check that warns when administrator sessions never time out.
 
