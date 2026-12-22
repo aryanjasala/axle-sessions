@@ -1444,14 +1444,14 @@ test.describe( 'Axle Sessions', () => {
 
 			wp( 'axle-sessions', 'sign-out-everyone', '--keep-user=admin', '--yes' );
 			expect( ( await key.call( 'GET', '/wp/v2/users/me' ) ).status ).toBe( 401 );
-			expect( JSON.parse( wp( 'axle-sessions', 'revoked-keys', '--for=alice', '--format=json' ) ) ).toMatchObject( [ { name: 'Payment webhook', flagged: 'no' } ] );
+			expect( JSON.parse( wp( 'axle-sessions', 'revoked-keys', '--for=alice', '--format=json' ) ) ).toMatchObject( [ { name: 'Payment webhook', flagged: 'yes' } ] );
 
 			await page.goto( SESSIONS );
 			const card = page.locator( '.axle-sessions-keys' );
 			await expect( card ).toContainText( 'Revoked application passwords you can restore' );
 			await expect( card ).toContainText( 'Payment webhook' );
 			const mailBefore = mail().length;
-			await card.getByRole( 'button', { name: /^Restore Payment webhook/ } ).click();
+			await card.getByRole( 'button', { name: /^Restore it anyway Payment webhook/ } ).click();
 			await expect( page.locator( '.axle-sessions-notice' ) ).toContainText( '1 application password is back' );
 
 			// The same secret works again, and core sent no new "Application Password Created" email.
