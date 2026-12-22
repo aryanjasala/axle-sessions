@@ -272,7 +272,20 @@ final class PutBack {
 					);
 				}
 
-				return array_merge( $none, array( 'will' => __( 'The application password is revoked. Apps that use it stop working. You can restore it for 7 days.', 'axle-sessions' ) ) );
+				$days = AppPasswordVault::days();
+
+				return array_merge(
+					$none,
+					array(
+						'will' => $days > 0
+							? sprintf(
+								/* translators: %d: number of days. */
+								_n( 'The application password is revoked. Apps that use it stop working. You can restore it for %d day.', 'The application password is revoked. Apps that use it stop working. You can restore it for %d days.', $days, 'axle-sessions' ),
+								$days
+							)
+							: __( 'The application password is revoked. Apps that use it stop working.', 'axle-sessions' ),
+					)
+				);
 
 			case 'plugin':
 				$file = (string) $entry['object'];
