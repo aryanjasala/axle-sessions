@@ -10,12 +10,12 @@ namespace AryanX\Axle\Sessions;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Emails a user when they sign in from a browser and IP address pair not seen
+ * Emails a user when they sign in from a browser and network not seen
  * on their account in the last 30 days.
  *
  * Sessions are deleted when they end, so the plugin keeps its own short memory
- * per user: a keyed hash of each browser, system and IP address, with the
- * browser label and when it was last seen. The IP address itself is not kept.
+ * per user: a keyed hash of each browser, system and network (the IPv4 /24 or IPv6 /48),
+ * with the browser label and when it was last seen. The IP address itself is not kept.
  * The first login the plugin sees for a user only fills that memory, so turning
  * the email on does not send one to everyone.
  */
@@ -91,8 +91,9 @@ final class NewDevice implements Service {
 			}
 		}
 
-		$fingerprint             = $this->fingerprint( $session );
-		$known                   = isset( $devices[ $fingerprint ] );
+		$fingerprint = $this->fingerprint( $session );
+		// Devices remembered before the network key was coarser were keyed on the full address. They still count.
+		$known                   = isset( $devices[ $fingerprint ] ) || isset( $devices[ $this->fingerprint( $session, true ) ] );
 		$devices[ $fingerprint ] = array(
 			'label' => $this->label( $session ),
 			'seen'  => $now,
@@ -118,7 +119,7 @@ final class NewDevice implements Service {
 		}
 
 		/**
-		 * Fires when a user signs in from a browser and IP address pair not seen on their account recently.
+		 * Fires when a user signs in from a browser and network not seen on their account recently.
 		 *
 		 * @param \WP_User $user    The user.
 		 * @param array    $session The new session: expiration, ip, ua, login, last_seen and handle.
@@ -222,16 +223,67 @@ If this was you, there is nothing to do. If it was not, change your password and
 	}
 
 	/**
-	 * Keyed hash of a session's browser, system and IP address.
+	 * Keyed hash of a session's browser, system and network.
+	 *
+	 * The network is the IPv4 /24 or the IPv6 /48, so a phone moving between Wi-Fi and
+	 * cellular addresses of one provider, or an address that rotates inside its prefix,
+	 * is not a new device every time.
 	 *
 	 * @param array $session Session data.
+	 * @param bool  $legacy  Key on the full address, as before 1.2.1. Only used to recognise devices remembered then.
 	 * @return string
 	 */
-	private function fingerprint( array $session ): string {
+	private function fingerprint( array $session, bool $legacy = false ): string {
 		$parsed = UserAgent::parse( isset( $session['ua'] ) && is_string( $session['ua'] ) ? $session['ua'] : '' );
 		$ip     = isset( $session['ip'] ) && is_string( $session['ip'] ) ? $session['ip'] : '';
+		$net    = $legacy ? $ip : $this->network( $ip );
+		$hash   = substr( hash_hmac( 'sha256', strtolower( $parsed['browser'] . '|' . $parsed['os'] ) . '|' . $net, wp_salt( 'auth' ) ), 0, 32 );
+		if ( $legacy ) {
+			return $hash;
+		}
 
-		return substr( hash_hmac( 'sha256', strtolower( $parsed['browser'] . '|' . $parsed['os'] ) . '|' . $ip, wp_salt( 'auth' ) ), 0, 32 );
+		/**
+		 * Filters the fingerprint that decides whether a sign-in comes from a new device.
+		 *
+		 * Two sign-ins with the same fingerprint are the same device. Return a different value to
+		 * be stricter or looser, for example to ignore the network altogether.
+		 *
+		 * @param string $hash    A 32 character keyed hash of browser, system and network.
+		 * @param array  $session The session: ip, ua, login and more.
+		 */
+		$filtered = (string) apply_filters( 'axle_sessions_device_fingerprint', $hash, $session );
+
+		return '' !== $filtered ? $filtered : $hash;
+	}
+
+	/**
+	 * The network of an address: the IPv4 /24 or the IPv6 /48, as text.
+	 *
+	 * @param string $ip IP address.
+	 * @return string The input when it is not an address.
+	 */
+	private function network( string $ip ): string {
+		$packed = filter_var( $ip, FILTER_VALIDATE_IP ) ? inet_pton( $ip ) : false;
+		if ( false === $packed ) {
+			return $ip;
+		}
+
+		$size = strlen( $packed );
+		$bits = 4 === $size ? 24 : 48;
+		/**
+		 * Filters how many leading bits of the IP address tell one network from another.
+		 *
+		 * @param int    $bits Default 24 for IPv4 and 48 for IPv6. Kept between 8 and the full length.
+		 * @param string $ip   The address.
+		 */
+		$bits = max( 8, min( $size * 8, (int) apply_filters( 'axle_sessions_device_network_bits', $bits, $ip ) ) );
+		$mask = '';
+		for ( $i = 0; $i < $size; $i++ ) {
+			$left  = max( 0, min( 8, $bits - $i * 8 ) );
+			$mask .= chr( ( 0xFF << ( 8 - $left ) ) & 0xFF );
+		}
+
+		return bin2hex( $packed & $mask );
 	}
 
 	/**
@@ -269,7 +321,7 @@ If this was you, there is nothing to do. If it was not, change your password and
 	 */
 	private function max_devices(): int {
 		/**
-		 * Filters how many browser and IP address pairs are remembered per user.
+		 * Filters how many browser and network pairs are remembered per user.
 		 *
 		 * @param int $max Default 50.
 		 */

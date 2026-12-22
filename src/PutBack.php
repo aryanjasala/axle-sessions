@@ -232,6 +232,19 @@ final class PutBack {
 						);
 					}
 				}
+				// Someone who may not hand out a role must not hand it back either.
+				if ( ! function_exists( 'get_editable_roles' ) && defined( 'ABSPATH' ) ) {
+					require_once ABSPATH . 'wp-admin/includes/user.php';
+				}
+				$editable = function_exists( 'get_editable_roles' ) ? get_editable_roles() : array();
+				foreach ( (array) $entry['before'] as $role ) {
+					if ( ! isset( $editable[ (string) $role ] ) ) {
+						return array(
+							'reason' => __( 'You are not allowed to give that role.', 'axle-sessions' ),
+							'will'   => '',
+						);
+					}
+				}
 
 				return array_merge( $none, array( 'will' => sprintf( /* translators: 1: user login, 2: roles. */ __( 'The role of %1$s goes back to %2$s.', 'axle-sessions' ), $target->user_login, self::show( $entry['before'] ) ) ) );
 
@@ -272,7 +285,20 @@ final class PutBack {
 					);
 				}
 
-				return array_merge( $none, array( 'will' => __( 'The application password is revoked. Apps that use it stop working. You can restore it for 7 days.', 'axle-sessions' ) ) );
+				$days = AppPasswordVault::days();
+
+				return array_merge(
+					$none,
+					array(
+						'will' => $days > 0
+							? sprintf(
+								/* translators: %d: number of days. */
+								_n( 'The application password is revoked. Apps that use it stop working. You can restore it for %d day.', 'The application password is revoked. Apps that use it stop working. You can restore it for %d days.', $days, 'axle-sessions' ),
+								$days
+							)
+							: __( 'The application password is revoked. Apps that use it stop working.', 'axle-sessions' ),
+					)
+				);
 
 			case 'plugin':
 				$file = (string) $entry['object'];
