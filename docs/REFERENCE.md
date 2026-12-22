@@ -199,6 +199,7 @@ Elevate and Axle Agent Approvals close their own doors from these:
 | --- | --- | --- |
 | `axle_sessions_app_vault_days` | filter | `( int $days )`. Days a revoked application password can be restored. Default 7, 0 to 30. 0 keeps nothing |
 | `axle_sessions_app_vault_screen_limit` | filter | `( int $limit )`. Accounts with revoked keys the Sessions screen looks at. Default 200, 10 to 2000 |
+| `axle_sessions_incident_suspect_days` | filter | `( int $days )`. Keys made this many days before a "Sign everyone out" are not restored in bulk. Default 30, 0 to 365 |
 | `axle_sessions_can_restore_keys` | filter | `( bool $allowed, int $user_id )`. Whether the current user may restore that account's revoked keys. Default: may see and end its sessions |
 | `axle_sessions_app_password_restored` | action | `( int $user_id, array $row, string $context, bool $flagged )`. A revoked key was put back. `$row` has `uuid`, `name`, `created`, `last_used` |
 | `axle_sessions_journal_options` | filter | `( string[] $options )`. Options whose change is listed for the session that made it. Default `admin_email`, `users_can_register`, `default_role` |
