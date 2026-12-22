@@ -328,11 +328,10 @@ final class SettingsPage implements Service {
 	 * Saves the form.
 	 */
 	public function handle_form(): void {
+		check_admin_referer( self::ACTION );
 		if ( ! current_user_can( Access::settings_capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to change these settings.', 'axle-sessions' ), 403 );
 		}
-
-		check_admin_referer( self::ACTION );
 
 		$changes = $this->changes_from_post();
 
