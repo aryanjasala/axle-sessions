@@ -47,16 +47,25 @@ final class NewDevice implements Service {
 	private ?NotMe $not_me;
 
 	/**
+	 * Holds a sign-in from a new device until another session approves it.
+	 *
+	 * @var Approval|null
+	 */
+	private ?Approval $approval;
+
+	/**
 	 * Sets up the email.
 	 *
 	 * @param Settings $settings Saved settings.
 	 * @param Sessions $sessions Session store.
 	 * @param NotMe    $not_me   Makes the "This wasn't me" link. Without it the email has none.
+	 * @param Approval $approval Holds a sign-in from a new device until another browser answers. Without it nothing is held.
 	 */
-	public function __construct( Settings $settings, Sessions $sessions, ?NotMe $not_me = null ) {
+	public function __construct( Settings $settings, Sessions $sessions, ?NotMe $not_me = null, ?Approval $approval = null ) {
 		$this->settings = $settings;
 		$this->sessions = $sessions;
 		$this->not_me   = $not_me;
+		$this->approval = $approval;
 	}
 
 	/**
@@ -64,6 +73,7 @@ final class NewDevice implements Service {
 	 */
 	public function register(): void {
 		add_action( 'axle_sessions_session_started', array( $this, 'check' ), 10, 2 );
+		add_action( 'axle_sessions_device_approved', array( $this, 'remember' ), 10, 2 );
 	}
 
 	/**
@@ -73,7 +83,8 @@ final class NewDevice implements Service {
 	 * @param array    $session The new session.
 	 */
 	public function check( \WP_User $user, array $session ): void {
-		if ( ! $this->settings->get( 'new_device_email' ) ) {
+		$email = (bool) $this->settings->get( 'new_device_email' );
+		if ( ! $email && ! $this->settings->get( 'approve_device' ) ) {
 			return;
 		}
 
@@ -93,11 +104,17 @@ final class NewDevice implements Service {
 
 		$fingerprint = $this->fingerprint( $session );
 		// Devices remembered before the network key was coarser were keyed on the full address. They still count.
-		$known                   = isset( $devices[ $fingerprint ] ) || isset( $devices[ $this->fingerprint( $session, true ) ] );
-		$devices[ $fingerprint ] = array(
-			'label' => $this->label( $session ),
-			'seen'  => $now,
-		);
+		$known = isset( $devices[ $fingerprint ] ) || isset( $devices[ $this->fingerprint( $session, true ) ] );
+
+		// A sign-in held for approval is only remembered once it is approved, or a denied one would be known next time.
+		$verifier = null === $this->approval || $first || $known ? null : $this->sessions->find( (string) ( $session['handle'] ?? '' ) );
+		$held     = null !== $verifier && $this->approval->hold_session( $user, $verifier['verifier'], $session );
+		if ( ! $held ) {
+			$devices[ $fingerprint ] = array(
+				'label' => $this->label( $session ),
+				'seen'  => $now,
+			);
+		}
 
 		uasort(
 			$devices,
@@ -126,7 +143,40 @@ final class NewDevice implements Service {
 		 */
 		do_action( 'axle_sessions_new_device_login', $user, $session );
 
-		$this->send( $user, $session );
+		if ( $email ) {
+			$this->send( $user, $session );
+		}
+	}
+
+	/**
+	 * Remembers the device of a sign-in that was held and then approved.
+	 *
+	 * @param \WP_User $user    User.
+	 * @param array    $session The session.
+	 */
+	public function remember( \WP_User $user, array $session ): void {
+		$stored  = get_user_meta( $user->ID, self::META, true );
+		$stored  = is_array( $stored ) ? $stored : array();
+		$devices = $this->recent( (array) ( $stored['devices'] ?? array() ), time() );
+
+		$devices[ $this->fingerprint( $session ) ] = array(
+			'label' => $this->label( $session ),
+			'seen'  => time(),
+		);
+		uasort(
+			$devices,
+			static function ( array $a, array $b ): int {
+				return $b['seen'] <=> $a['seen'];
+			}
+		);
+		update_user_meta(
+			$user->ID,
+			self::META,
+			array(
+				'since'   => (int) ( $stored['since'] ?? time() ),
+				'devices' => array_slice( $devices, 0, $this->max_devices(), true ),
+			)
+		);
 	}
 
 	/**

@@ -51,6 +51,13 @@ final class Plugin {
 	private Pruner $pruner;
 
 	/**
+	 * Holds a sign-in from a new device until another browser approves it.
+	 *
+	 * @var Approval
+	 */
+	private Approval $approval;
+
+	/**
 	 * Device memory for the new device email.
 	 *
 	 * @var NewDevice
@@ -120,7 +127,8 @@ final class Plugin {
 		$this->history  = new History( $this->settings, $this->sessions );
 		$this->pruner   = new Pruner( $this->settings, $this->sessions, $this->history );
 		$this->not_me   = new NotMe( $this->settings, $this->sessions );
-		$this->devices  = new NewDevice( $this->settings, $this->sessions, $this->not_me );
+		$this->approval = new Approval( $this->settings, $this->sessions );
+		$this->devices  = new NewDevice( $this->settings, $this->sessions, $this->not_me, $this->approval );
 		$this->shared   = new SharedLogins( $this->settings, $this->sessions );
 		$this->incident = new Incident( $this->sessions );
 		$this->swap     = new DeviceSwap( $this->settings, $this->sessions );
@@ -199,6 +207,7 @@ final class Plugin {
 			new Activity( $this->settings, $this->sessions ),
 			$this->swap,
 			new Limits( $this->settings, $this->sessions, $this->swap ),
+			$this->approval,
 			$this->devices,
 			$this->shared,
 			$this->pruner,
