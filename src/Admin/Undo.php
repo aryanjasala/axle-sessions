@@ -61,22 +61,6 @@ final class Undo implements Service {
 	}
 
 	/**
-	 * Whether the current user may restore keys or put back changes of an account.
-	 *
-	 * @param int $user_id The account.
-	 * @return bool
-	 */
-	private function allowed( int $user_id ): bool {
-		/**
-		 * Filters whether the current user may restore revoked application passwords of an account.
-		 *
-		 * @param bool $allowed Default: the user may see and end that account's sessions (edit_user on it).
-		 * @param int  $user_id The account.
-		 */
-		return (bool) apply_filters( 'axle_sessions_can_restore_keys', Access::can_manage( $user_id ), $user_id );
-	}
-
-	/**
 	 * Restores one revoked key, or every key that is not flagged.
 	 */
 	public function handle_restore(): void {
@@ -89,7 +73,13 @@ final class Undo implements Service {
 		$done  = 0;
 		$error = '';
 		if ( '' !== $uuid ) {
-			if ( ! $this->allowed( $user_id ) ) {
+			$context = '';
+			foreach ( AppPasswordVault::entries( $user_id ) as $entry ) {
+				if ( $entry['uuid'] === $uuid ) {
+					$context = $entry['context'];
+				}
+			}
+			if ( ! AppPasswordVault::may_restore( $user_id, $context ) ) {
 				wp_die( esc_html__( 'Sorry, you are not allowed to restore this.', 'axle-sessions' ), 403 );
 			}
 			$result = AppPasswordVault::restore( $user_id, $uuid, $anyway );
@@ -100,7 +90,7 @@ final class Undo implements Service {
 			}
 		} else {
 			foreach ( AppPasswordVault::all_entries() as $row ) {
-				if ( $row['suspect'] || ! $this->allowed( (int) $row['user'] ) ) {
+				if ( $row['suspect'] || ! AppPasswordVault::may_restore( (int) $row['user'], (string) $row['context'] ) ) {
 					continue;
 				}
 				if ( ! AppPasswordVault::restore( (int) $row['user'], (string) $row['uuid'] ) instanceof \WP_Error ) {
