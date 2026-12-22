@@ -623,11 +623,12 @@ final class NotMe implements Service {
 		$nonce = isset( $_POST['axle_sessions_nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['axle_sessions_nonce'] ) ) : '';
 		// phpcs:enable WordPress.Security.NonceVerification
 
-		if ( $this->is_limited() ) {
+		$named = RateLimit::user_in( $key );
+		if ( $this->is_limited( $named ) ) {
 			AxleUi::guest_page(
 				array(
 					'title'  => __( 'Too many tries', 'axle-sessions' ),
-					'error'  => esc_html__( 'Too many attempts from this network. Wait a few minutes and open the link from your email again.', 'axle-sessions' ),
+					'error'  => esc_html__( 'Too many tries. Wait a few minutes and open the link from your email again.', 'axle-sessions' ),
 					'status' => 429,
 					'links'  => array( array( wp_login_url(), __( 'Go to the sign-in page', 'axle-sessions' ) ) ),
 				)
@@ -637,17 +638,11 @@ final class NotMe implements Service {
 
 		$found = $this->settings->not_me_enabled() ? $this->lookup( $key ) : null;
 		if ( null === $found ) {
-			$this->count_failure();
-			AxleUi::guest_page(
-				array(
-					'title'  => __( 'This link no longer works', 'axle-sessions' ),
-					'error'  => esc_html__( 'This link has expired, or it has already been used.', 'axle-sessions' ),
-					'body'   => '<p>' . esc_html__( 'If you still think someone else is using your account, sign in and change your password, or ask a site administrator for help.', 'axle-sessions' ) . '</p>',
-					'status' => 404,
-					'links'  => array( array( wp_login_url(), __( 'Go to the sign-in page', 'axle-sessions' ) ) ),
-				)
-			);
-			exit;
+			// Only a wrong key for a real account counts: a made-up one cannot succeed, and must not lock anyone out.
+			if ( $named > 0 && get_userdata( $named ) ) {
+				$this->count_failure( $named );
+			}
+			$this->link_gone();
 		}
 
 		if ( ! $sure ) {
@@ -899,11 +894,28 @@ final class NotMe implements Service {
 	}
 
 	/**
-	 * Slows down someone guessing keys: too many wrong ones from one address.
+	 * Shows that the link is expired or used up. Does not return.
+	 */
+	private function link_gone(): void {
+		AxleUi::guest_page(
+			array(
+				'title'  => __( 'This link no longer works', 'axle-sessions' ),
+				'error'  => esc_html__( 'This link has expired, or it has already been used.', 'axle-sessions' ),
+				'body'   => '<p>' . esc_html__( 'If you still think someone else is using your account, sign in and change your password, or ask a site administrator for help.', 'axle-sessions' ) . '</p>',
+				'status' => 404,
+				'links'  => array( array( wp_login_url(), __( 'Go to the sign-in page', 'axle-sessions' ) ) ),
+			)
+		);
+		exit;
+	}
+
+	/**
+	 * Slows down someone guessing keys: too many wrong ones for one account from one address.
 	 *
+	 * @param int $user_id The account the key names, 0 for none.
 	 * @return bool
 	 */
-	private function is_limited(): bool {
+	private function is_limited( int $user_id ): bool {
 		/**
 		 * Filters how many wrong "This wasn't me" links one network address may open in 15 minutes.
 		 *
@@ -911,14 +923,16 @@ final class NotMe implements Service {
 		 */
 		$max = max( 3, (int) apply_filters( 'axle_sessions_not_me_attempts', 10 ) );
 
-		return RateLimit::is_limited( 'not_me', $max );
+		return RateLimit::is_limited( 'not_me', $max, $user_id );
 	}
 
 	/**
-	 * Counts one wrong key.
+	 * Counts one wrong key for an account.
+	 *
+	 * @param int $user_id The account the key names.
 	 */
-	private function count_failure(): void {
-		RateLimit::count_failure( 'not_me' );
+	private function count_failure( int $user_id ): void {
+		RateLimit::count_failure( 'not_me', $user_id );
 	}
 
 	/**
