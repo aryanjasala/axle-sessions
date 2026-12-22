@@ -59,6 +59,7 @@ final class Settings {
 		'limit_mode'       => 'evict_oldest',
 		'device_swap'      => true,
 		'new_device_email' => false,
+		'approve_device'   => false,
 		'device_days'      => 30,
 		'mask_ip'          => false,
 		'not_me'           => true,
@@ -100,7 +101,7 @@ final class Settings {
 	/**
 	 * All settings, with defaults filled in.
 	 *
-	 * @return array{policies: array<string, array<string, int>>, shared: array<string, string>, limit_mode: string, device_swap: bool, new_device_email: bool, device_days: int, mask_ip: bool, not_me: bool, not_me_scope: string, history_days: int}
+	 * @return array{policies: array<string, array<string, int>>, shared: array<string, string>, limit_mode: string, device_swap: bool, new_device_email: bool, approve_device: bool, device_days: int, mask_ip: bool, not_me: bool, not_me_scope: string, history_days: int}
 	 */
 	public function all(): array {
 		$saved = $this->proposed ?? get_site_option( self::OPTION, array() );
@@ -124,6 +125,7 @@ final class Settings {
 			'limit_mode'       => in_array( $all['limit_mode'], self::LIMIT_MODES, true ) ? (string) $all['limit_mode'] : 'evict_oldest',
 			'device_swap'      => (bool) $all['device_swap'],
 			'new_device_email' => (bool) $all['new_device_email'],
+			'approve_device'   => (bool) $all['approve_device'],
 			'device_days'      => max( 1, min( 365, (int) $all['device_days'] ) ),
 			'mask_ip'          => (bool) $all['mask_ip'],
 			'not_me'           => (bool) $all['not_me'],
