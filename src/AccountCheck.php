@@ -63,10 +63,11 @@ final class AccountCheck {
 	/**
 	 * Looks at the next slice of accounts.
 	 *
-	 * @param int $after Only accounts with a higher ID. 0 starts from the first.
+	 * @param int  $after      Only accounts with a higher ID. 0 starts from the first.
+	 * @param bool $check_caps Leave out accounts the current user may not manage. WP-CLI turns it off.
 	 * @return array{findings: array<int, array>, last: int, scanned: int, done: bool} `last` is the cursor for the next call.
 	 */
-	public function scan( int $after = 0 ): array {
+	public function scan( int $after = 0, bool $check_caps = true ): array {
 		/**
 		 * Filters how many accounts one slice of the account check looks at.
 		 *
@@ -78,7 +79,7 @@ final class AccountCheck {
 
 		$findings = array();
 		foreach ( $ids as $user_id ) {
-			foreach ( $this->for_user( $user_id ) as $finding ) {
+			foreach ( $this->for_user( $user_id, $check_caps ) as $finding ) {
 				$findings[] = $finding;
 			}
 		}
@@ -94,12 +95,13 @@ final class AccountCheck {
 	/**
 	 * What looks wrong on one account.
 	 *
-	 * @param int $user_id User ID.
-	 * @return array<int, array{type: string, user: int, id: string, name: string, detail: string}> `id` is the key UUID or the session handle.
+	 * @param int  $user_id    User ID.
+	 * @param bool $check_caps Return nothing for an account the current user may not manage.
+	 * @return array<int, array{type: string, user: int, id: string, name: string, detail: string}> `id` is the key UUID, empty for a finding about the whole account.
 	 */
-	public function for_user( int $user_id ): array {
+	public function for_user( int $user_id, bool $check_caps = true ): array {
 		$user = get_userdata( $user_id );
-		if ( ! $user || ! Access::can_manage( $user_id ) ) {
+		if ( ! $user || ( $check_caps && ! Access::can_manage( $user_id ) ) ) {
 			return array();
 		}
 
