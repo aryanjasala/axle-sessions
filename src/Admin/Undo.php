@@ -183,7 +183,7 @@ final class Undo implements Service {
 				echo esc_html(
 					sprintf(
 						/* translators: %d: number of days. */
-						_n( 'A key stays here for %d day after it was revoked. Restoring it brings back the same secret, so the app that used it works again without a new one. A key made after a reported sign-in started may belong to the intruder, so it is only restored on its own.', 'A key stays here for %d days after it was revoked. Restoring it brings back the same secret, so the app that used it works again without a new one. A key made after a reported sign-in started may belong to the intruder, so it is only restored on its own.', AppPasswordVault::days(), 'axle-sessions' ),
+						_n( 'A key stays here for %d day after it was revoked. Restoring it brings back the same secret, so the app that used it works again without a new one. A key made after a reported sign-in started, or in the weeks before an incident, may belong to the intruder, so it is only restored on its own.', 'A key stays here for %d days after it was revoked. Restoring it brings back the same secret, so the app that used it works again without a new one. A key made after a reported sign-in started, or in the weeks before an incident, may belong to the intruder, so it is only restored on its own.', AppPasswordVault::days(), 'axle-sessions' ),
 						AppPasswordVault::days()
 					)
 				);
