@@ -367,7 +367,7 @@ final class NotMe implements Service {
 	 * are told both addresses.
 	 *
 	 * @param array $found The result of lookup().
-	 * @return array{user: int, time: int, device: string, ip: string, scope: string, ended: int, reset: bool, email_changed: bool, app_passwords: array} The report.
+	 * @return array{user: int, time: int, device: string, ip: string, scope: string, ended: int, reset: bool, email_changed: bool, app_passwords: array}|array{} The report. Empty when the link was used a moment earlier by another request.
 	 */
 	public function redeem( array $found ): array {
 		if ( 'app_password' === self::kind( $found['link'] ) ) {
@@ -376,7 +376,9 @@ final class NotMe implements Service {
 
 		$user = $found['user'];
 		$link = $found['link'];
-		$this->consume( $user->ID, $found['hash'] );
+		if ( ! $this->consume( $user->ID, $found['hash'] ) ) {
+			return array();
+		}
 
 		$scope   = $this->settings->not_me_scope( $user );
 		$before  = $this->sessions->count( $user->ID );
@@ -433,12 +435,14 @@ final class NotMe implements Service {
 	 * browser session, is only revoked and reported.
 	 *
 	 * @param array $found The result of lookup().
-	 * @return array The report.
+	 * @return array The report, or an empty array when the link was used a moment earlier.
 	 */
 	private function redeem_app_password( array $found ): array {
 		$user = $found['user'];
 		$link = $found['link'];
-		$this->consume( $user->ID, $found['hash'] );
+		if ( ! $this->consume( $user->ID, $found['hash'] ) ) {
+			return array();
+		}
 
 		$revoked = AppPasswords::revoke_one( $user->ID, (string) ( $link['uuid'] ?? '' ), 'not_me' );
 		$ended   = 0;
@@ -485,17 +489,23 @@ final class NotMe implements Service {
 	/**
 	 * Removes a used link, before anything else happens.
 	 *
+	 * The write only succeeds when the stored links are still the ones that were read, so
+	 * two presses of the button at the same moment cannot both win.
+	 *
 	 * @param int    $user_id User ID.
 	 * @param string $hash    The link's stored hash.
+	 * @return bool Whether this call used the link up.
 	 */
-	private function consume( int $user_id, string $hash ): void {
+	private function consume( int $user_id, string $hash ): bool {
+		$stored = get_user_meta( $user_id, self::META, true );
+		if ( ! is_array( $stored ) || ! isset( $stored[ $hash ] ) ) {
+			return false;
+		}
+
 		$links = $this->live_links( $user_id, time() );
 		unset( $links[ $hash ] );
-		if ( $links ) {
-			update_user_meta( $user_id, self::META, $links );
-		} else {
-			delete_user_meta( $user_id, self::META );
-		}
+
+		return $links ? (bool) update_user_meta( $user_id, self::META, $links, $stored ) : (bool) delete_user_meta( $user_id, self::META, $stored );
 	}
 
 	/**
@@ -657,6 +667,10 @@ final class NotMe implements Service {
 		}
 
 		$report = $this->redeem( $found );
+		if ( ! $report ) {
+			// Another press of the same button got there first.
+			$this->link_gone();
+		}
 		if ( 'app_password' === self::kind( $report ) ) {
 			AxleUi::guest_page( $this->app_password_done( $report ) );
 			exit;
