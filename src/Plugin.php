@@ -8,6 +8,7 @@
 namespace AryanX\Axle\Sessions;
 
 use AryanX\Axle\Sessions\Admin\ProfileSessions;
+use AryanX\Axle\Sessions\Admin\AccountCheckPage;
 use AryanX\Axle\Sessions\Admin\SessionsPage;
 use AryanX\Axle\Sessions\Admin\SettingsPage;
 use AryanX\Axle\Sessions\Admin\Undo;
@@ -199,6 +200,8 @@ final class Plugin {
 		$preview  = new PolicyPreview( $this->settings, $this->sessions );
 		$undo     = new Undo( $journal, $put_back );
 		$policies = new SettingsPage( $this->settings, $preview );
+		$check    = new AccountCheck( $this->sessions );
+		$check_ui = new AccountCheckPage( $check );
 		$services = array(
 			$this->sessions,
 			$this->history,
@@ -214,7 +217,8 @@ final class Plugin {
 			new Privacy( $this->settings, $this->sessions, $this->devices, $this->shared, $this->history, $this->not_me, $journal ),
 			new ProfileSessions( $this->sessions, $this->shared, $this->history, $this->not_me ),
 			$policies,
-			( new SessionsPage( $this->settings, $this->sessions, $this->shared, $this->not_me, $this->incident, $policies ) )->with_undo( $undo ),
+			( new SessionsPage( $this->settings, $this->sessions, $this->shared, $this->not_me, $this->incident, $policies ) )->with_undo( $undo )->with_check( $check_ui ),
+			$check_ui,
 			$journal,
 			$undo,
 			new UsersColumn( $this->sessions ),
@@ -226,7 +230,7 @@ final class Plugin {
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			\WP_CLI::add_command( 'axle-sessions', new Command( $this->settings, $this->sessions, $this->pruner, $this->shared, $this->history, $this->not_me, $this->incident, $journal, $put_back, $preview ) );
+			\WP_CLI::add_command( 'axle-sessions', new Command( $this->settings, $this->sessions, $this->pruner, $this->shared, $this->history, $this->not_me, $this->incident, $journal, $put_back, $preview, $check ) );
 		}
 	}
 }

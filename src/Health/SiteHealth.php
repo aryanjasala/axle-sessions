@@ -9,6 +9,7 @@ namespace AryanX\Axle\Sessions\Health;
 
 use AryanX\Axle\Sessions\Admin\SessionsPage;
 use AryanX\Axle\Sessions\NotMe;
+use AryanX\Axle\Sessions\RateLimit;
 use AryanX\Axle\Sessions\Admin\SettingsPage;
 use AryanX\Axle\Sessions\Service;
 use AryanX\Axle\Sessions\Sessions;
@@ -118,6 +119,15 @@ final class SiteHealth implements Service {
 				'recommended',
 				__( 'Administrator sessions have no idle timeout or session limit', 'axle-sessions' ),
 				__( 'A forgotten administrator login on a shared or lost computer stays signed in until it expires. Set an idle timeout or a session limit for administrators.', 'axle-sessions' ),
+				$actions
+			);
+		}
+
+		if ( RateLimit::behind_proxy() ) {
+			return $this->result(
+				'recommended',
+				__( 'Visitors may share one network address', 'axle-sessions' ),
+				__( 'This request reached the site from a private or Cloudflare address, so every visitor may look like they come from the same place. Wrong tries on the "This wasn\'t me" and device list pages are counted per account as well, so nobody is locked out by someone else. To count them per visitor, return the visitor\'s address from your proxy\'s header in the axle_sessions_rate_limit_ip filter.', 'axle-sessions' ),
 				$actions
 			);
 		}

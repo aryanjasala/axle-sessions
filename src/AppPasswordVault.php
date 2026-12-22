@@ -147,6 +147,9 @@ final class AppPasswordVault {
 				continue;
 			}
 			foreach ( self::entries( $user_id ) as $row ) {
+				if ( $check_caps && ! self::may_restore( $user_id, $row['context'] ) ) {
+					continue;
+				}
 				$rows[] = $row + array( 'user' => $user_id );
 			}
 		}
@@ -159,6 +162,30 @@ final class AppPasswordVault {
 		);
 
 		return $rows;
+	}
+
+	/**
+	 * Whether the current user may restore a key that was revoked in this context.
+	 *
+	 * The account whose keys were cut off must not be able to undo it: whoever signs in as that
+	 * account next could be the intruder. The owner may only restore a key they reported
+	 * themselves with "This wasn't me".
+	 *
+	 * @param int    $user_id The account the key belongs to.
+	 * @param string $context How it was revoked: not_me, incident, cli, or a caller's own.
+	 * @return bool
+	 */
+	public static function may_restore( int $user_id, string $context ): bool {
+		$allowed = Access::can_manage( $user_id ) && ( get_current_user_id() !== $user_id || 'not_me' === $context );
+
+		/**
+		 * Filters whether the current user may restore a revoked application password.
+		 *
+		 * @param bool   $allowed Default: the user may manage the account, and is not the account itself unless the owner reported the key.
+		 * @param int    $user_id The account.
+		 * @param string $context not_me, incident, cli, or a caller's own.
+		 */
+		return (bool) apply_filters( 'axle_sessions_can_restore_keys', $allowed, $user_id, $context );
 	}
 
 	/**

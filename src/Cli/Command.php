@@ -7,6 +7,8 @@
 
 namespace AryanX\Axle\Sessions\Cli;
 
+use AryanX\Axle\Sessions\AccountCheck;
+use AryanX\Axle\Sessions\AppPasswords;
 use AryanX\Axle\Sessions\AppPasswordVault;
 use AryanX\Axle\Sessions\History;
 use AryanX\Axle\Sessions\Incident;
@@ -99,6 +101,13 @@ final class Command {
 	private ?PolicyPreview $preview;
 
 	/**
+	 * The account check.
+	 *
+	 * @var AccountCheck|null
+	 */
+	private ?AccountCheck $check;
+
+	/**
 	 * Sets up the command.
 	 *
 	 * @param Settings           $settings Saved settings.
@@ -111,8 +120,10 @@ final class Command {
 	 * @param Journal|null       $journal  The journal of security changes per session.
 	 * @param PutBack|null       $put_back Put back.
 	 * @param PolicyPreview|null $preview  The dry run of a policy change.
+	 * @param AccountCheck|null  $check    The account check.
 	 */
-	public function __construct( Settings $settings, Sessions $sessions, Pruner $pruner, SharedLogins $shared, History $history, NotMe $not_me, Incident $incident, ?Journal $journal = null, ?PutBack $put_back = null, ?PolicyPreview $preview = null ) {
+	public function __construct( Settings $settings, Sessions $sessions, Pruner $pruner, SharedLogins $shared, History $history, NotMe $not_me, Incident $incident, ?Journal $journal = null, ?PutBack $put_back = null, ?PolicyPreview $preview = null, ?AccountCheck $check = null ) {
+		$this->check    = $check;
 		$this->journal  = $journal;
 		$this->put_back = $put_back;
 		$this->preview  = $preview;
@@ -679,6 +690,76 @@ final class Command {
 		}
 
 		\WP_CLI\Utils\format_items( (string) ( $assoc_args['format'] ?? 'table' ), $rows, array( 'uuid', 'user', 'name', 'revoked', 'restore_until', 'last_ip', 'flagged' ) );
+	}
+
+	/**
+	 * Lists application passwords and sessions that look wrong, and can revoke the keys.
+	 *
+	 * Looks at every account. A key never used or not used for 90 days, a key last used from a
+	 * network none of the account's sessions used, and an administrator signed in on several
+	 * networks are listed. --revoke revokes the keys it found, and each can be restored for a few
+	 * days with `wp axle-sessions restore-key`.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--revoke]
+	 * : Revoke the application passwords that were listed. Needs --yes.
+	 *
+	 * [--yes]
+	 * : Go ahead with --revoke.
+	 *
+	 * [--format=<format>]
+	 * : table, csv, json, yaml, ids or count.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-sessions check
+	 *     wp axle-sessions check --revoke --yes
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function check( array $args, array $assoc_args ): void {
+		if ( null === $this->check ) {
+			\WP_CLI::error( 'The account check is not available.' );
+		}
+		$revoke = ! empty( $assoc_args['revoke'] );
+		if ( $revoke && empty( $assoc_args['yes'] ) ) {
+			\WP_CLI::error( 'Add --yes to revoke the listed keys.' );
+		}
+
+		$rows  = array();
+		$after = 0;
+		$done  = false;
+		$gone  = 0;
+		while ( ! $done ) {
+			$slice = $this->check->scan( $after, false );
+			$after = $slice['last'];
+			$done  = $slice['done'];
+			foreach ( $slice['findings'] as $finding ) {
+				$user  = get_userdata( (int) $finding['user'] );
+				$ended = '';
+				if ( $revoke && '' !== $finding['id'] && null !== AppPasswords::revoke_one( (int) $finding['user'], (string) $finding['id'], 'check' ) ) {
+					$ended = 'yes';
+					++$gone;
+				}
+				$rows[] = array(
+					'user'    => $user ? $user->user_login : (string) $finding['user'],
+					'type'    => $finding['type'],
+					'key'     => $finding['name'],
+					'why'     => $finding['detail'],
+					'revoked' => $ended,
+				);
+			}
+		}
+
+		\WP_CLI\Utils\format_items( (string) ( $assoc_args['format'] ?? 'table' ), $rows, array( 'user', 'type', 'key', 'why', 'revoked' ) );
+		if ( $revoke ) {
+			\WP_CLI::success( sprintf( '%d application passwords revoked.', $gone ) );
+		}
 	}
 
 	/**

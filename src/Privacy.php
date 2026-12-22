@@ -275,7 +275,9 @@ final class Privacy implements Service {
 				);
 			}
 
-			foreach ( $this->journal ? $this->journal->entries( $user->ID ) : array() as $index => $entry ) {
+			// The list is kept on the account that made a change, so a change to this account made by someone else is in theirs.
+			$changes = $this->journal ? array_merge( $this->journal->entries( $user->ID ), $this->journal->about( $user->ID ) ) : array();
+			foreach ( $changes as $index => $entry ) {
 				$data[] = array(
 					'group_id'    => 'axle-sessions-changes',
 					'group_label' => __( 'Security changes made in a session', 'axle-sessions' ),
@@ -352,7 +354,7 @@ final class Privacy implements Service {
 			delete_user_meta( $user->ID, DeviceSwap::META );
 			delete_user_meta( $user->ID, PolicyPreview::META );
 			$vault   = AppPasswordVault::forget( $user->ID );
-			$changes = null !== $this->journal && $this->journal->forget( $user->ID );
+			$changes = null !== $this->journal && ( $this->journal->forget( $user->ID ) | $this->journal->forget_about( $user->ID ) );
 			$removed = $ended > 0 || $forgot || $flagged || $history || $reports || $vault || $changes;
 			if ( $ended > 0 ) {
 				$messages[] = sprintf(
@@ -384,12 +386,13 @@ final class Privacy implements Service {
 			: __( 'the IP address', 'axle-sessions' );
 
 		$text = sprintf(
-			/* translators: 1: "the IP address" or "a shortened IP address", 2: number of days, 3: number of days, 4: number of days. */
-			__( 'When you sign in, WordPress keeps a record of the session: %1$s and browser it came from, when it started, when it was last used and when it ends. The record is deleted when you sign out or the session ends. You can see your sessions on your profile and sign any of them out. If new sign-in emails are on, a scrambled fingerprint of each browser and network (the first part of the IP address) you sign in from is kept for %2$d days, so we can tell you about a sign-in from a new device. If your sessions look like more than one person uses your account, for example two computers on different networks at the same time, a copy of those sessions (browser, IP address and times) is kept with the reason for %3$d days after the last time it happened. A sign-in history keeps the device, the same address, the times and how each session ended for %4$d days. If you answer a new sign-in email with "This wasn\'t me", the device, address and time of that report are kept for the site administrators until your data is erased, or until newer reports push it out of the latest 50. When an administrator signs everyone out, the log of that action keeps the time, the administrator who did it and the counts, not who was signed out, for the latest 20 times. Application passwords that "This wasn\'t me" or "Sign everyone out" revoked are kept for 7 days, with their name, dates and last IP address, so an administrator can restore one by mistake. Changes made in a browser session that matter for security (an email address, a role, a new account, a new application password, a plugin turned on, Two Factor, and a few site settings) are listed for 30 days with the value before, so a reported session can be put back. No data is sent to any outside service.', 'axle-sessions' ),
+			/* translators: 1: "the IP address" or "a shortened IP address", 2: number of days, 3: number of days, 4: number of days, 5: number of days revoked application passwords are kept. */
+			__( 'When you sign in, WordPress keeps a record of the session: %1$s and browser it came from, when it started, when it was last used and when it ends. The record is deleted when you sign out or the session ends. You can see your sessions on your profile and sign any of them out. If new sign-in emails are on, a scrambled fingerprint of each browser and network (the first part of the IP address) you sign in from is kept for %2$d days, so we can tell you about a sign-in from a new device. If your sessions look like more than one person uses your account, for example two computers on different networks at the same time, a copy of those sessions (browser, IP address and times) is kept with the reason for %3$d days after the last time it happened. A sign-in history keeps the device, the same address, the times and how each session ended for %4$d days. If you answer a new sign-in email with "This wasn\'t me", the device, address and time of that report are kept for the site administrators until your data is erased, or until newer reports push it out of the latest 50. When an administrator signs everyone out, the log of that action keeps the time, the administrator who did it and the counts, not who was signed out, for the latest 20 times. Application passwords that "This wasn\'t me" or "Sign everyone out" revoked are kept for %5$d days, with their name, dates and last IP address, so an administrator can restore one by mistake. Changes made in a browser session that matter for security (an email address, a role, a new account, a new application password, a plugin turned on, Two Factor, and a few site settings) are listed for 30 days with the value before, so a reported session can be put back. No data is sent to any outside service.', 'axle-sessions' ),
 			$ip,
 			$this->settings->device_days(),
 			SharedLoginDetector::RULES['keep_days'],
-			$this->settings->history_days()
+			$this->settings->history_days(),
+			AppPasswordVault::days()
 		);
 
 		wp_add_privacy_policy_content( __( 'Axle Sessions', 'axle-sessions' ), '<p>' . esc_html( $text ) . '</p>' );

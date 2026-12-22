@@ -174,7 +174,8 @@ final class Pruner implements Service {
 				}
 
 				if ( $expired > 0 || $idle ) {
-					$this->sessions->save( $user_id, $sessions );
+					// Only when nobody changed the sessions meanwhile. A login that just happened is kept, and the next run catches the rest.
+					$this->sessions->save( $user_id, $sessions, is_array( $stored ) ? $stored : null );
 				}
 				foreach ( $idle as $verifier => $session ) {
 					Activity::announce_idle( $user_id, $session + array( 'handle' => $this->sessions->handle( $user_id, (string) $verifier ) ), 'prune' );

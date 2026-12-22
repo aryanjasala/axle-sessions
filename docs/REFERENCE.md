@@ -164,6 +164,18 @@ Off by default (Policies tab, **Approve new sign-ins**, or `wp axle-sessions set
 - Approve clears the time, remembers the device and fires `axle_sessions_device_approved`. Deny, or `axle_sessions_approval_minutes` (default 5, 1 to 60) without an answer, ends the session; the sign-in history records it as `denied` or `approval_expired`. A denied device is not remembered, so it is held again next time.
 - The first sign-in the plugin sees for an account, a known device, and an account with no other live session are never held. For an account with Two Factor the hold starts after the second step. The new device email, when it is on, is sent either way.
 
+## Check accounts
+
+Users > Sessions > Check accounts reads the accounts you may manage, 100 at a time (`axle_sessions_check_slice`), and lists what looks wrong. It only reads; press **Check accounts**, then **Check the next accounts** for the following slice. Three rules, none of which needs a location database:
+
+- **key_unused**: an application password never used, or not used for 90 days (`axle_sessions_check_stale_days`, 7 to 3650).
+- **key_other_address**: an application password last used from a network (the IPv4 /24 or IPv6 /48) that no session of that account used. Only for accounts that have sessions to compare with.
+- **admin_networks**: an administrator with live sessions on more than one network. The action opens the usual "Sign out everywhere" question.
+
+**Revoke** on a key posts a form with a nonce, checks that you may manage that account, and revokes the key through the same vault as "Sign everyone out", so it can be restored for 7 days. Your own account is listed without a button: use your profile. An account you may not manage is never listed. Nothing is stored by the check.
+
+`wp axle-sessions check [--revoke --yes] [--format=<format>]` runs the same scan over every account. `--revoke` revokes the listed keys into the vault.
+
 ## Actions other plugins can listen to
 
 Elevate and Axle Agent Approvals close their own doors from these:
@@ -201,6 +213,7 @@ Elevate and Axle Agent Approvals close their own doors from these:
 - `wp axle-sessions changes <user> [--handle=<handle>]`: lists the security changes a session made.
 - `wp axle-sessions put-back <user> <id> [--yes]`: shows what Put back does, then does it. Run it with `--user=<administrator>`.
 - `wp axle-sessions policy-preview [--role=<role>] [--max-sessions=<n>] [--idle-minutes=<n>] [--limit-mode=<mode>] [--device-swap=<on|off>]`: shows whom a policy would affect, without saving it.
+- `wp axle-sessions check [--revoke] [--yes] [--format=<format>]`: lists application passwords and sessions that look wrong, and with `--revoke --yes` revokes the keys into the vault.
 
 ## Hooks
 
@@ -211,15 +224,20 @@ Elevate and Axle Agent Approvals close their own doors from these:
 | `axle_sessions_device_held` | action | `( WP_User $user, array $session )`. A sign-in was held for approval |
 | `axle_sessions_device_approved` | action | `( WP_User $user, array $session )`. A held sign-in was approved |
 | `axle_sessions_device_denied` | action | `( WP_User $user, array $session )`. A held sign-in was denied |
+| `axle_sessions_check_stale_days` | filter | `( int $days )`. Days without use that make an application password look forgotten in Check accounts. Default 90, 7 to 3650 |
+| `axle_sessions_check_slice` | filter | `( int $size )`. Accounts one slice of Check accounts looks at. Default 100, 10 to 1000 |
+| `axle_sessions_check_findings` | filter | `( array $found, WP_User $user, array $sessions )`. What the check found on one account. Each finding has type, user, id, name and detail |
 | `axle_sessions_app_vault_days` | filter | `( int $days )`. Days a revoked application password can be restored. Default 7, 0 to 30. 0 keeps nothing |
 | `axle_sessions_app_vault_screen_limit` | filter | `( int $limit )`. Accounts with revoked keys the Sessions screen looks at. Default 200, 10 to 2000 |
-| `axle_sessions_can_restore_keys` | filter | `( bool $allowed, int $user_id )`. Whether the current user may restore that account's revoked keys. Default: may see and end its sessions |
+| `axle_sessions_incident_suspect_days` | filter | `( int $days )`. Keys made this many days before a "Sign everyone out" are not restored in bulk. Default 30, 0 to 365 |
+| `axle_sessions_can_restore_keys` | filter | `( bool $allowed, int $user_id, string $context )`. Whether the current user may restore that account's revoked keys. Default: may see and end its sessions, and is not the account itself unless the owner reported the key with "This wasn't me" |
 | `axle_sessions_app_password_restored` | action | `( int $user_id, array $row, string $context, bool $flagged )`. A revoked key was put back. `$row` has `uuid`, `name`, `created`, `last_used` |
 | `axle_sessions_journal_options` | filter | `( string[] $options )`. Options whose change is listed for the session that made it. Default `admin_email`, `users_can_register`, `default_role` |
 | `axle_sessions_journal_meta` | filter | `( string[] $keys )`. User meta keys whose change is listed. Default Two Factor's provider settings |
 | `axle_sessions_journal_entry` | filter | `( array|false $entry, int $actor )`. A change before it is listed. Return false to leave it out |
 | `axle_sessions_journal_days` | filter | `( int $days )`. Days a listed change is kept. Default 30, 1 to 365 |
 | `axle_sessions_journal_max` | filter | `( int $max )`. Changes kept per account. Default 100, 10 to 500 |
+| `axle_sessions_journal_scan_limit` | filter | `( int $limit )`. Accounts with a list of changes looked at when someone asks to export or erase their data, to find changes others made to them. Default 500, 10 to 5000 |
 | `axle_sessions_journal_recorded` | action | `( array $entry, int $actor )`. A change was listed for its session |
 | `axle_sessions_can_put_back` | filter | `( bool $allowed, array $entry )`. Whether the current user may put a listed change back, on top of the per-account checks |
 | `axle_sessions_change_put_back` | action | `( array $entry, int $actor )`. A listed change was put back |
