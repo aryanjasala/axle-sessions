@@ -140,16 +140,30 @@ final class AppPasswords {
 	 * @param int    $user_id User ID.
 	 * @param string $context not_me, incident, cli, or a caller's own.
 	 * @param int    $since   Only passwords created at or after this time. 0 revokes all.
-	 * @param int    $suspect Passwords created after this time may have been made by the intruder, so they are only put back one at a time. 0 for none.
+	 * @param int    $suspect Passwords created after this time may have been made by the intruder, so they are only put back one at a time. 0 for none. An incident also flags the keys made in the last 30 days.
 	 * @return array<int, array{uuid: string, name: string, created: int, last_used: int}> The passwords that were revoked.
 	 */
 	public static function revoke_for_user( int $user_id, string $context, int $since = 0, int $suspect = 0 ): array {
 		$revoked = array();
+		$recent  = 0;
+		if ( 'incident' === $context ) {
+			/**
+			 * Filters how many days back a key made before an incident still counts as possibly the intruder's.
+			 *
+			 * An incident has no reported sign-in to compare against, so a key made in this window is not
+			 * restored in bulk. It can still be restored on its own. 0 flags only keys made after the job started.
+			 *
+			 * @param int $days Default 30. Kept between 0 and 365.
+			 */
+			$days   = max( 0, min( 365, (int) apply_filters( 'axle_sessions_incident_suspect_days', 30 ) ) );
+			$recent = $days > 0 ? time() - $days * DAY_IN_SECONDS : 0;
+		}
 		foreach ( self::list_for_user( $user_id, $since ) as $row ) {
 			$raw = self::raw( $user_id, $row['uuid'] );
 			if ( true === \WP_Application_Passwords::delete_application_password( $user_id, $row['uuid'] ) ) {
 				$revoked[] = $row;
-				AppPasswordVault::keep( $user_id, $raw, $context, $suspect > 0 && $row['created'] > $suspect );
+				$flagged   = ( $suspect > 0 && $row['created'] > $suspect ) || ( $recent > 0 && $row['created'] >= $recent );
+				AppPasswordVault::keep( $user_id, $raw, $context, $flagged );
 			}
 		}
 

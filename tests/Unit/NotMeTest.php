@@ -362,7 +362,7 @@ final class NotMeTest extends SessionTestCase {
 		$this->policies( array(), array( 'new_device_email' => true, 'not_me' => false ) );
 		$settings = new Settings();
 		$devices  = new NewDevice( $settings, $this->store, new NotMe( $settings, $this->store ) );
-		$devices->check( $user, array( 'ip' => '198.51.100.55' ) + $session );
+		$devices->check( $user, array( 'ip' => '192.0.2.55' ) + $session );
 
 		$this->assertCount( 1, $this->sent );
 		$this->assertStringNotContainsString( 'axle_sessions_not_me', $this->sent[0]['message'] );
