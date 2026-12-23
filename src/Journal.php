@@ -488,4 +488,92 @@ final class Journal implements Service {
 
 		return $had;
 	}
+
+	/**
+	 * The changes other accounts made to one account, such as a new email address.
+	 *
+	 * The list is kept on the account that made the change, so these are not found by looking
+	 * at the account they are about.
+	 *
+	 * @param int $user_id The account the changes are about.
+	 * @return array[] The entries, each with the account that made it as `actor`.
+	 */
+	public function about( int $user_id ): array {
+		$found = array();
+		foreach ( $this->actors() as $actor ) {
+			if ( $actor === $user_id ) {
+				continue;
+			}
+			foreach ( $this->load( $actor ) as $entry ) {
+				if ( (int) ( $entry['user'] ?? 0 ) === $user_id ) {
+					$found[] = $entry + array( 'actor' => $actor );
+				}
+			}
+		}
+
+		return $found;
+	}
+
+	/**
+	 * Removes the changes other accounts made to one account.
+	 *
+	 * @param int $user_id The account the changes are about.
+	 * @return bool Whether there was anything.
+	 */
+	public function forget_about( int $user_id ): bool {
+		$had = false;
+		foreach ( $this->actors() as $actor ) {
+			if ( $actor === $user_id ) {
+				continue;
+			}
+			$list = $this->load( $actor );
+			$keep = array_values(
+				array_filter(
+					$list,
+					static function ( array $entry ) use ( $user_id ): bool {
+						return (int) ( $entry['user'] ?? 0 ) !== $user_id;
+					}
+				)
+			);
+			if ( count( $keep ) === count( $list ) ) {
+				continue;
+			}
+			$had = true;
+			if ( $keep ) {
+				update_user_meta( $actor, self::META, $keep );
+			} else {
+				delete_user_meta( $actor, self::META );
+			}
+		}
+
+		return $had;
+	}
+
+	/**
+	 * The accounts that have a list of changes.
+	 *
+	 * @return int[]
+	 */
+	private function actors(): array {
+		/**
+		 * Filters how many accounts with a list of security changes are looked at for a privacy request.
+		 *
+		 * @param int $limit Default 500. Kept between 10 and 5000.
+		 */
+		$limit = max( 10, min( 5000, (int) apply_filters( 'axle_sessions_journal_scan_limit', 500 ) ) );
+
+		return array_map(
+			'intval',
+			(array) get_users(
+				array(
+					'fields'       => 'ID',
+					'number'       => $limit,
+					'meta_key'     => self::META, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					'meta_compare' => 'EXISTS',
+					'orderby'      => 'ID',
+					'blog_id'      => 0,
+				)
+			)
+		);
+	}
 }

@@ -207,6 +207,7 @@ Elevate and Axle Agent Approvals close their own doors from these:
 | `axle_sessions_journal_entry` | filter | `( array|false $entry, int $actor )`. A change before it is listed. Return false to leave it out |
 | `axle_sessions_journal_days` | filter | `( int $days )`. Days a listed change is kept. Default 30, 1 to 365 |
 | `axle_sessions_journal_max` | filter | `( int $max )`. Changes kept per account. Default 100, 10 to 500 |
+| `axle_sessions_journal_scan_limit` | filter | `( int $limit )`. Accounts with a list of changes looked at when someone asks to export or erase their data, to find changes others made to them. Default 500, 10 to 5000 |
 | `axle_sessions_journal_recorded` | action | `( array $entry, int $actor )`. A change was listed for its session |
 | `axle_sessions_can_put_back` | filter | `( bool $allowed, array $entry )`. Whether the current user may put a listed change back, on top of the per-account checks |
 | `axle_sessions_change_put_back` | action | `( array $entry, int $actor )`. A listed change was put back |

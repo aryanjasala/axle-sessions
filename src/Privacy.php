@@ -275,7 +275,9 @@ final class Privacy implements Service {
 				);
 			}
 
-			foreach ( $this->journal ? $this->journal->entries( $user->ID ) : array() as $index => $entry ) {
+			// The list is kept on the account that made a change, so a change to this account made by someone else is in theirs.
+			$changes = $this->journal ? array_merge( $this->journal->entries( $user->ID ), $this->journal->about( $user->ID ) ) : array();
+			foreach ( $changes as $index => $entry ) {
 				$data[] = array(
 					'group_id'    => 'axle-sessions-changes',
 					'group_label' => __( 'Security changes made in a session', 'axle-sessions' ),
@@ -352,7 +354,7 @@ final class Privacy implements Service {
 			delete_user_meta( $user->ID, DeviceSwap::META );
 			delete_user_meta( $user->ID, PolicyPreview::META );
 			$vault   = AppPasswordVault::forget( $user->ID );
-			$changes = null !== $this->journal && $this->journal->forget( $user->ID );
+			$changes = null !== $this->journal && ( $this->journal->forget( $user->ID ) | $this->journal->forget_about( $user->ID ) );
 			$removed = $ended > 0 || $forgot || $flagged || $history || $reports || $vault || $changes;
 			if ( $ended > 0 ) {
 				$messages[] = sprintf(
