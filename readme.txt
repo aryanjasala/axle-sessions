@@ -1,6 +1,6 @@
 === Axle Sessions ===
 Contributors: aryanjasala
-Tags: sessions, security, login, logout, devices
+Tags: sessions, login, logout, security, concurrent login
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
@@ -8,7 +8,7 @@ Stable tag: 1.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-See every device signed in to WordPress, sign out one of them, and limit sessions per role.
+Lost a phone or shared a password? See every browser signed in to WordPress, sign one out, and limit sessions per role.
 
 == Description ==
 
@@ -35,7 +35,7 @@ Axle Sessions shows those sessions and lets you end them.
 * **This wasn't me**: the new device email has a link for the owner of the account. Opening it changes nothing. Pressing the button on the page it opens signs the device out, makes the password stop working, emails a reset link and tells the site administrator. The link works once, for 7 days.
 * **This wasn't me for new application passwords**: WordPress 7.2 emails people when an application password is added to their account. Axle Sessions adds a link to that email. Pressing the button on the page it opens revokes that application password, signs out the browser it was added from and tells the site administrator. A key an administrator made for someone is only revoked and reported. On older WordPress versions there is no such email, so nothing changes.
 * **Sign everyone out**, for incidents: keep yourself signed in, leave out roles, optionally make every password stop working. You type a confirmation, and large sites are handled in batches.
-* **Application passwords too**: signing someone out does not stop an application password, so "This wasn't me" and "Sign everyone out" revoke them as well. The incident form shows how many will go first.
+* **Application passwords too**: signing someone out does not stop an application password, so "This wasn't me" revokes them as well, and so does "Sign everyone out" unless you untick that box. The incident form shows how many will go first.
 * **Let me in by ending the other device**: with "Refuse the new login", a refused person sees their other devices after the password (and Two Factor) was accepted, ends one, and is signed in without typing the password again.
 * **Undo for revoked application passwords**: a key that "This wasn't me" or "Sign everyone out" revoked is kept for 7 days. Restore it from Users > Sessions and the app that used it works again with the same secret. A key made after a reported sign-in started is only restored on its own.
 * **What the reported session changed**: each "This wasn't me" report lists the security changes that browser session made (an email address, a role, a new account, a new application password, a plugin turned on, Two Factor, and a few site settings). Each has Put back, with a preview first. A change that was changed again since is left alone.
@@ -75,6 +75,34 @@ Every limit and default has a filter, and every sign out fires an action. The fu
 
 == Frequently Asked Questions ==
 
+= Can I log out all users at once? =
+
+Yes, for administrators. Users > Sessions, in Network Admin on multisite, has "Sign everyone out". You can keep yourself signed in, leave out roles (single sites) and make passwords stop working. It also revokes application passwords unless you untick that box, keeps your own, and shows how many go first.
+
+= Can a user be limited to one session? =
+
+Yes. Set a session limit of 1 for the role. A new login then signs out the oldest session, or is refused with a message. You choose which, once for the whole site.
+
+= Can I set the limit for one user instead of a role? =
+
+Not from the settings screen, which works per role. A developer can set it per user with the `axle_sessions_max_sessions` filter.
+
+= Can I leave administrators out of the limit? =
+
+Yes. Limits, idle timeout and session length are set role by role, so you can leave Administrator with no limit.
+
+= How do I shorten how long a login lasts? =
+
+Set the session length for the role, with and without "Remember Me". For forgotten tabs, set an idle timeout; the Heartbeat check an open admin tab makes does not count as activity.
+
+= I am locked out by a session limit. What happens? =
+
+With "Refuse the new login", a person who signs in on the WordPress login form with the right password (and Two Factor code, if used) can end one of their other sessions and get in. This is offered to accounts with Two Factor and to accounts that cannot manage options or promote users, unless you turn it off. The default, signing out the oldest session, locks nobody out. An administrator without Two Factor is never offered it, so a stolen password alone cannot push out their session. The list works once, in that browser, for 10 minutes. With it turned off in the Policies tab, or for an account it is not offered to, a refusal stands until a session ends or an administrator signs one out.
+
+= Does it work if sessions are stored somewhere else? =
+
+It reads sessions from user meta, where WordPress keeps them by default. If another plugin or your host moves them to Redis, sessions cannot be listed, signed out, limited or timed out, and the screens and Site Health say so.
+
 = Does signing out a session log that browser out right away? =
 
 On its next request. The session is deleted at once, so the next page it loads, or the next background check from an open admin tab, lands on the login screen.
@@ -87,13 +115,9 @@ Any page or REST request made while signed in. The Heartbeat checks an open admi
 
 Nothing until they sign in again. The limit is applied at login. An idle timeout applies to existing sessions from their next request.
 
-= Will "Refuse the new login" lock out someone who lost their phone? =
-
-No. After they enter the right password (and the Two Factor code, if they use it), they see their other devices and can sign one out to get in. This is offered to accounts that use Two Factor, and to accounts that cannot manage options or promote users. An administrator without Two Factor is never offered it, so a stolen password alone cannot push out their session. The list works once, in that browser, for 10 minutes. You can turn this off in the Policies tab. Then a refusal is final until the old session ends or an administrator signs it out. Signing out the oldest session stays the default.
-
 = Does "This wasn't me" stop an API key someone made? =
 
-Yes. It revokes every application password on the account, and so does "Sign everyone out" (except yours, so you can finish the job). A person can make new ones after signing in again.
+Yes. It revokes every application password on the account. "Sign everyone out" also revokes them unless you untick that box, and keeps yours so you can finish the job. A person can make new ones after signing in again.
 
 On WordPress 7.2 and later, the email WordPress sends when an application password is added also gets a "This wasn't me" link. It revokes only that key and signs out the browser it was added from. The password stays the same, so the page suggests choosing a new one if someone else may know it.
 
