@@ -208,7 +208,16 @@ final class Sessions implements Service {
 			return array();
 		}
 
-		$stored = get_user_meta( $user_id, self::META, true );
+		return $this->live( get_user_meta( $user_id, self::META, true ) );
+	}
+
+	/**
+	 * The sessions in stored meta that have not expired.
+	 *
+	 * @param mixed $stored The meta value.
+	 * @return array<string, array>
+	 */
+	private function live( $stored ): array {
 		if ( ! is_array( $stored ) ) {
 			return array();
 		}
@@ -226,6 +235,34 @@ final class Sessions implements Service {
 		}
 
 		return $sessions;
+	}
+
+	/**
+	 * Changes a user's sessions without overwriting a session that was added while the change was made.
+	 *
+	 * Reads the stored value, applies the change and writes it only when the stored value is still the
+	 * one that was read, trying again a few times. A login that core finishes in between is kept.
+	 *
+	 * @param int      $user_id User ID.
+	 * @param callable $change  Receives the live sessions and returns them changed, or null to change nothing.
+	 * @return bool Whether the change was written, or there was nothing to write.
+	 */
+	private function change( int $user_id, callable $change ): bool {
+		for ( $try = 0; $try < 3; $try++ ) {
+			if ( $try > 0 ) {
+				wp_cache_delete( $user_id, 'user_meta' );
+			}
+			$stored   = get_user_meta( $user_id, self::META, true );
+			$sessions = $change( $this->live( $stored ) );
+			if ( null === $sessions || $sessions === $stored ) {
+				return true;
+			}
+			if ( $this->save( $user_id, $sessions, is_array( $stored ) ? $stored : null ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -257,23 +294,36 @@ final class Sessions implements Service {
 	 * @param array  $session  Session data.
 	 */
 	public function update( int $user_id, string $verifier, array $session ): void {
-		$sessions              = $this->for_user( $user_id );
-		$sessions[ $verifier ] = $session;
-		$this->save( $user_id, $sessions );
+		$this->change(
+			$user_id,
+			static function ( array $sessions ) use ( $verifier, $session ): array {
+				$sessions[ $verifier ] = $session;
+
+				return $sessions;
+			}
+		);
 	}
 
 	/**
 	 * Replaces all of a user's sessions, the way core does: no sessions, no meta.
 	 *
-	 * @param int   $user_id  User ID.
-	 * @param array $sessions Verifier => session.
+	 * @param int        $user_id  User ID.
+	 * @param array      $sessions Verifier => session.
+	 * @param array|null $expected The stored value this replaces. When given, nothing is written if the stored value is no longer this one.
+	 * @return bool Whether it was written.
 	 */
-	public function save( int $user_id, array $sessions ): void {
-		if ( $sessions ) {
-			update_user_meta( $user_id, self::META, $sessions );
-		} else {
-			delete_user_meta( $user_id, self::META );
+	public function save( int $user_id, array $sessions, ?array $expected = null ): bool {
+		if ( null === $expected ) {
+			if ( $sessions ) {
+				update_user_meta( $user_id, self::META, $sessions );
+			} else {
+				delete_user_meta( $user_id, self::META );
+			}
+
+			return true;
 		}
+
+		return $sessions ? (bool) update_user_meta( $user_id, self::META, $sessions, $expected ) : (bool) delete_user_meta( $user_id, self::META, $expected );
 	}
 
 	/**
@@ -320,14 +370,19 @@ final class Sessions implements Service {
 	 * @return array|null The removed session, or null when there was none.
 	 */
 	public function forget( int $user_id, string $verifier ): ?array {
-		$sessions = $this->for_user( $user_id );
-		if ( ! isset( $sessions[ $verifier ] ) ) {
-			return null;
-		}
+		$session = null;
+		$this->change(
+			$user_id,
+			static function ( array $sessions ) use ( $verifier, &$session ): ?array {
+				$session = $sessions[ $verifier ] ?? null;
+				if ( null === $session ) {
+					return null;
+				}
+				unset( $sessions[ $verifier ] );
 
-		$session = $sessions[ $verifier ];
-		unset( $sessions[ $verifier ] );
-		$this->save( $user_id, $sessions );
+				return $sessions;
+			}
+		);
 
 		return $session;
 	}
