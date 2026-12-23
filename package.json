@@ -1,7 +1,7 @@
 {
   "name": "axle-sessions",
   "private": true,
-  "description": "See every device signed in to WordPress, revoke one, and limit sessions per role.",
+  "description": "Lost a phone or shared a password? See every browser signed in to WordPress, sign one out, and limit sessions per role.",
   "license": "GPL-2.0-or-later",
   "scripts": {
     "env:start": "docker compose -f tests/e2e/env/docker-compose.yml up -d",
