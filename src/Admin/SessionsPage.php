@@ -117,6 +117,25 @@ final class SessionsPage implements Service {
 	}
 
 	/**
+	 * The Check accounts tab.
+	 *
+	 * @var AccountCheckPage|null
+	 */
+	private ?AccountCheckPage $check = null;
+
+	/**
+	 * Adds the Check accounts tab.
+	 *
+	 * @param AccountCheckPage $check The tab.
+	 * @return SessionsPage
+	 */
+	public function with_check( AccountCheckPage $check ): SessionsPage {
+		$this->check = $check;
+
+		return $this;
+	}
+
+	/**
 	 * Adds the menu entry.
 	 */
 	public function register(): void {
@@ -256,6 +275,10 @@ final class SessionsPage implements Service {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks which screen to show.
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'sessions';
 
+		if ( 'check' === $tab && null !== $this->check ) {
+			return 'check';
+		}
+
 		return 'policies' === $tab && null !== $this->policies ? 'policies' : 'sessions';
 	}
 
@@ -265,13 +288,19 @@ final class SessionsPage implements Service {
 	 * @param string $current sessions or policies.
 	 */
 	private function render_tabs( string $current ): void {
-		if ( null === $this->policies || ! current_user_can( Access::settings_capability() ) ) {
+		$policies = null !== $this->policies && current_user_can( Access::settings_capability() );
+		if ( ! $policies && null === $this->check ) {
 			return;
 		}
 		?>
 		<nav class="nav-tab-wrapper wp-clearfix" aria-label="<?php esc_attr_e( 'Sessions screens', 'axle-sessions' ); ?>">
 			<a href="<?php echo esc_url( self::url() ); ?>" class="nav-tab<?php echo 'sessions' === $current ? ' nav-tab-active' : ''; ?>"<?php echo 'sessions' === $current ? ' aria-current="page"' : ''; ?>><?php esc_html_e( 'Sessions', 'axle-sessions' ); ?></a>
-			<a href="<?php echo esc_url( SettingsPage::url() ); ?>" class="nav-tab<?php echo 'policies' === $current ? ' nav-tab-active' : ''; ?>"<?php echo 'policies' === $current ? ' aria-current="page"' : ''; ?>><?php esc_html_e( 'Policies', 'axle-sessions' ); ?></a>
+			<?php if ( null !== $this->check ) : ?>
+				<a href="<?php echo esc_url( AccountCheckPage::url() ); ?>" class="nav-tab<?php echo 'check' === $current ? ' nav-tab-active' : ''; ?>"<?php echo 'check' === $current ? ' aria-current="page"' : ''; ?>><?php esc_html_e( 'Check accounts', 'axle-sessions' ); ?></a>
+			<?php endif; ?>
+			<?php if ( $policies ) : ?>
+				<a href="<?php echo esc_url( SettingsPage::url() ); ?>" class="nav-tab<?php echo 'policies' === $current ? ' nav-tab-active' : ''; ?>"<?php echo 'policies' === $current ? ' aria-current="page"' : ''; ?>><?php esc_html_e( 'Policies', 'axle-sessions' ); ?></a>
+			<?php endif; ?>
 		</nav>
 		<?php
 	}
@@ -286,6 +315,21 @@ final class SessionsPage implements Service {
 			<hr class="wp-header-end">
 			<?php $this->render_tabs( 'policies' ); ?>
 			<?php $this->policies->render_panel(); ?>
+			<?php AxleUi::footer(); ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Prints the Check accounts tab.
+	 */
+	private function render_check(): void {
+		?>
+		<div class="wrap axle-ui axle-sessions-page">
+			<h1 class="wp-heading-inline"><?php esc_html_e( 'Sessions', 'axle-sessions' ); ?></h1>
+			<hr class="wp-header-end">
+			<?php $this->render_tabs( 'check' ); ?>
+			<?php $this->check->render_panel(); ?>
 			<?php AxleUi::footer(); ?>
 		</div>
 		<?php
@@ -311,7 +355,7 @@ final class SessionsPage implements Service {
 
 		// phpcs:disable WordPress.Security.NonceVerification -- Each branch below checks its own nonce before it changes anything.
 		$special = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : '';
-		if ( 'policies' === $this->tab() ) {
+		if ( in_array( $this->tab(), array( 'policies', 'check' ), true ) ) {
 			return;
 		}
 		$post = isset( $_SERVER['REQUEST_METHOD'] ) && 'POST' === $_SERVER['REQUEST_METHOD'];
@@ -691,6 +735,10 @@ final class SessionsPage implements Service {
 		}
 		if ( null !== $this->confirm ) {
 			$this->render_confirm( $this->confirm['users'], $this->confirm['handles'] );
+			return;
+		}
+		if ( 'check' === $this->tab() && null !== $this->check ) {
+			$this->render_check();
 			return;
 		}
 		if ( 'policies' === $this->tab() ) {

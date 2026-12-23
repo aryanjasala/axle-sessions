@@ -155,6 +155,18 @@ On the Policies tab, **Preview who this affects** applies the policies in the fo
 
 The scan runs in slices of a few seconds with **Keep scanning**, like "Sign everyone out", and the result is kept for an hour in the `axle_sessions_preview` user meta of the person looking. **Save anyway** saves the previewed settings.
 
+## Check accounts
+
+Users > Sessions > Check accounts reads the accounts you may manage, 100 at a time (`axle_sessions_check_slice`), and lists what looks wrong. It only reads; press **Check accounts**, then **Check the next accounts** for the following slice. Three rules, none of which needs a location database:
+
+- **key_unused**: an application password never used, or not used for 90 days (`axle_sessions_check_stale_days`, 7 to 3650).
+- **key_other_address**: an application password last used from a network (the IPv4 /24 or IPv6 /48) that no session of that account used. Only for accounts that have sessions to compare with.
+- **admin_networks**: an administrator with live sessions on more than one network. The action opens the usual "Sign out everywhere" question.
+
+**Revoke** on a key posts a form with a nonce, checks that you may manage that account, and revokes the key through the same vault as "Sign everyone out", so it can be restored for 7 days. Your own account is listed without a button: use your profile. An account you may not manage is never listed. Nothing is stored by the check.
+
+`wp axle-sessions check [--revoke --yes] [--format=<format>]` runs the same scan over every account. `--revoke` revokes the listed keys into the vault.
+
 ## Actions other plugins can listen to
 
 Elevate and Axle Agent Approvals close their own doors from these:
@@ -192,11 +204,15 @@ Elevate and Axle Agent Approvals close their own doors from these:
 - `wp axle-sessions changes <user> [--handle=<handle>]`: lists the security changes a session made.
 - `wp axle-sessions put-back <user> <id> [--yes]`: shows what Put back does, then does it. Run it with `--user=<administrator>`.
 - `wp axle-sessions policy-preview [--role=<role>] [--max-sessions=<n>] [--idle-minutes=<n>] [--limit-mode=<mode>] [--device-swap=<on|off>]`: shows whom a policy would affect, without saving it.
+- `wp axle-sessions check [--revoke] [--yes] [--format=<format>]`: lists application passwords and sessions that look wrong, and with `--revoke --yes` revokes the keys into the vault.
 
 ## Hooks
 
 | Hook | Type | Use |
 | --- | --- | --- |
+| `axle_sessions_check_stale_days` | filter | `( int $days )`. Days without use that make an application password look forgotten in Check accounts. Default 90, 7 to 3650 |
+| `axle_sessions_check_slice` | filter | `( int $size )`. Accounts one slice of Check accounts looks at. Default 100, 10 to 1000 |
+| `axle_sessions_check_findings` | filter | `( array $found, WP_User $user, array $sessions )`. What the check found on one account. Each finding has type, user, id, name and detail |
 | `axle_sessions_app_vault_days` | filter | `( int $days )`. Days a revoked application password can be restored. Default 7, 0 to 30. 0 keeps nothing |
 | `axle_sessions_app_vault_screen_limit` | filter | `( int $limit )`. Accounts with revoked keys the Sessions screen looks at. Default 200, 10 to 2000 |
 | `axle_sessions_incident_suspect_days` | filter | `( int $days )`. Keys made this many days before a "Sign everyone out" are not restored in bulk. Default 30, 0 to 365 |

@@ -881,6 +881,27 @@
           "delete_user_meta( 1, 'axle_sessions_preview' );"
         ]
       ]
+    },
+    {
+      "name": "Users > Sessions, Check accounts with findings",
+      "setup": [
+        [
+          "eval",
+          "wp_create_user( 'a11ycheck', 'x-pass-123456', 'a11ycheck@example.com' ); $u = get_user_by( 'login', 'a11ycheck' ); $keys = array( array( 'uuid' => 'u-a11y', 'app_id' => '', 'name' => 'Forgotten backup', 'password' => 'x', 'created' => time() - 200 * DAY_IN_SECONDS, 'last_used' => null, 'last_ip' => null ) ); update_user_meta( $u->ID, '_application_passwords', $keys );"
+        ]
+      ],
+      "url": "/wp-admin/users.php?page=user-sessions&tab=check&run=1",
+      "steps": [
+        {
+          "waitFor": ".axle-sessions-check-table"
+        }
+      ],
+      "cleanup": [
+        [
+          "eval",
+          "$u = get_user_by( 'login', 'a11ycheck' ); if ( $u ) { require_once ABSPATH . 'wp-admin/includes/user.php'; wp_delete_user( $u->ID ); }"
+        ]
+      ]
     }
   ],
   "skip": {}
