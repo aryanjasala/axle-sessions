@@ -126,14 +126,19 @@ final class UserAgent {
 	/**
 	 * "Chrome on macOS", "Firefox", "Unknown browser".
 	 *
+	 * An idle session can end while the current user is still being worked out,
+	 * before translations may load. The label is English then.
+	 *
 	 * @param string $browser Browser name.
 	 * @param string $os      Operating system.
 	 * @return string
 	 */
 	public static function label( string $browser, string $os ): string {
+		$translate = did_action( 'after_setup_theme' ) > 0;
+
 		if ( '' !== $browser && '' !== $os ) {
 			/* translators: 1: browser name, e.g. Chrome, 2: operating system, e.g. macOS. */
-			return sprintf( __( '%1$s on %2$s', 'axle-sessions' ), $browser, $os );
+			return sprintf( $translate ? __( '%1$s on %2$s', 'axle-sessions' ) : '%1$s on %2$s', $browser, $os );
 		}
 
 		if ( '' !== $browser ) {
@@ -142,10 +147,10 @@ final class UserAgent {
 
 		if ( '' !== $os ) {
 			/* translators: %s: operating system, e.g. Windows. */
-			return sprintf( __( 'Unknown browser on %s', 'axle-sessions' ), $os );
+			return sprintf( $translate ? __( 'Unknown browser on %s', 'axle-sessions' ) : 'Unknown browser on %s', $os );
 		}
 
-		return __( 'Unknown browser', 'axle-sessions' );
+		return $translate ? __( 'Unknown browser', 'axle-sessions' ) : 'Unknown browser';
 	}
 
 	/**

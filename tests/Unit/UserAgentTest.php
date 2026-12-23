@@ -9,6 +9,7 @@ namespace AryanX\Axle\Sessions\Tests\Unit;
 
 use AryanX\Axle\Sessions\UserAgent;
 use Brain\Monkey\Filters;
+use Brain\Monkey\Functions;
 
 final class UserAgentTest extends TestCase {
 
@@ -55,6 +56,24 @@ final class UserAgentTest extends TestCase {
 		$this->assertSame( 'Unknown browser on Windows', UserAgent::label( '', 'Windows' ) );
 		$this->assertSame( 'Unknown browser', UserAgent::parse( '' )['label'] );
 		$this->assertSame( 'unknown', UserAgent::parse( '' )['device'] );
+	}
+
+	public function test_labels_are_translated_only_once_translations_may_load(): void {
+		Functions\when( '__' )->alias(
+			static function ( $text ) {
+				return 'xx ' . $text;
+			}
+		);
+
+		$this->assertSame( 'Chrome on macOS', UserAgent::label( 'Chrome', 'macOS' ) );
+		$this->assertSame( 'Unknown browser on Windows', UserAgent::label( '', 'Windows' ) );
+		$this->assertSame( 'Unknown browser', UserAgent::label( '', '' ) );
+
+		do_action( 'after_setup_theme' );
+
+		$this->assertSame( 'xx Chrome on macOS', UserAgent::label( 'Chrome', 'macOS' ) );
+		$this->assertSame( 'xx Unknown browser on Windows', UserAgent::label( '', 'Windows' ) );
+		$this->assertSame( 'xx Unknown browser', UserAgent::label( '', '' ) );
 	}
 
 	public function test_a_filter_can_plug_in_another_parser_and_bad_values_fall_back(): void {
