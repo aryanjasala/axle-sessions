@@ -265,7 +265,17 @@ final class SettingsPage implements Service {
 									<label><input type="radio" name="not_me_scope" value="all" <?php checked( 'all', $settings['not_me_scope'] ); ?>> <?php esc_html_e( 'Sign the account out everywhere (recommended)', 'axle-sessions' ); ?></label><br>
 									<label><input type="radio" name="not_me_scope" value="session" <?php checked( 'session', $settings['not_me_scope'] ); ?>> <?php esc_html_e( 'Sign out only the session the email was about', 'axle-sessions' ); ?></label>
 								</p>
-								<p class="description"><?php esc_html_e( 'The link works once and expires after 7 days. Opening it changes nothing until the person presses the button on the page. For a sign-in, pressing it also makes the password stop working, emails a reset link to the person, and tells the site administrator. For an application password (the email WordPress 7.2 and later send when one is added), it revokes that one, signs out the browser it was added from, and tells the site administrator. Turn this off to remove the link and stop old links from working.', 'axle-sessions' ); ?></p>
+								<p class="description">
+								<?php
+								echo esc_html(
+									sprintf(
+										/* translators: %d: number of days the link works. */
+										__( 'The link works once and expires after %d days. Opening it changes nothing until the person presses the button on the page. For a sign-in, pressing it also makes the password stop working, emails a reset link to the person, and tells the site administrator. For an application password (the email WordPress 7.2 and later send when one is added), it revokes that one, signs out the browser it was added from, and tells the site administrator. Turn this off to remove the link and stop old links from working.', 'axle-sessions' ),
+										(int) round( $this->settings->not_me_lifetime() / DAY_IN_SECONDS )
+									)
+								);
+								?>
+								</p>
 							</fieldset>
 						</td>
 					</tr>
