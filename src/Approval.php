@@ -46,6 +46,13 @@ final class Approval implements Service {
 	private Sessions $sessions;
 
 	/**
+	 * Handles of the held sessions shown on this page, by the ID of their form.
+	 *
+	 * @var array<string, string>
+	 */
+	private array $forms = array();
+
+	/**
 	 * Sets up the approval.
 	 *
 	 * @param Settings $settings Saved settings.
@@ -69,6 +76,7 @@ final class Approval implements Service {
 		add_action( 'admin_post_' . self::DENY, array( $this, 'handle_deny' ) );
 		add_action( 'admin_bar_menu', array( $this, 'admin_bar' ), 90 );
 		add_action( 'show_user_profile', array( $this, 'render_card' ), 0 );
+		add_action( 'admin_footer', array( $this, 'render_forms' ) );
 	}
 
 	/**
@@ -372,6 +380,9 @@ final class Approval implements Service {
 				$handle = $this->sessions->handle( $user->ID, $verifier );
 				$device = UserAgent::parse( isset( $session['ua'] ) && is_string( $session['ua'] ) ? $session['ua'] : '' )['label'];
 				$ip     = isset( $session['ip'] ) && is_string( $session['ip'] ) ? $session['ip'] : '';
+				$form   = 'axle-sessions-approval-' . ( count( $this->forms ) + 1 );
+
+				$this->forms[ $form ] = $handle;
 				?>
 				<div class="axle-card">
 					<p>
@@ -386,16 +397,29 @@ final class Approval implements Service {
 						);
 						?>
 					</p>
-					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-						<?php wp_nonce_field( 'axle_sessions_approval_' . $handle ); ?>
-						<input type="hidden" name="handle" value="<?php echo esc_attr( $handle ); ?>">
-						<button type="submit" class="button button-primary" name="action" value="<?php echo esc_attr( self::APPROVE ); ?>"><?php esc_html_e( 'Approve', 'axle-sessions' ); ?></button>
-						<button type="submit" class="button" name="action" value="<?php echo esc_attr( self::DENY ); ?>"><?php esc_html_e( 'Deny', 'axle-sessions' ); ?></button>
-					</form>
+					<p>
+						<button type="submit" form="<?php echo esc_attr( $form ); ?>" class="button button-primary" name="action" value="<?php echo esc_attr( self::APPROVE ); ?>"><?php esc_html_e( 'Approve', 'axle-sessions' ); ?></button>
+						<button type="submit" form="<?php echo esc_attr( $form ); ?>" class="button" name="action" value="<?php echo esc_attr( self::DENY ); ?>"><?php esc_html_e( 'Deny', 'axle-sessions' ); ?></button>
+					</p>
 				</div>
 			<?php endforeach; ?>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Prints the forms the Approve and Deny buttons send. The card sits inside the profile form, and a
+	 * browser drops a form inside a form, so they go in the footer and the buttons name them.
+	 */
+	public function render_forms(): void {
+		foreach ( $this->forms as $form => $handle ) {
+			?>
+			<form method="post" id="<?php echo esc_attr( $form ); ?>" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" hidden>
+				<?php wp_nonce_field( 'axle_sessions_approval_' . $handle, '_wpnonce', true ); ?>
+				<input type="hidden" name="handle" value="<?php echo esc_attr( $handle ); ?>">
+			</form>
+			<?php
+		}
 	}
 
 	/**

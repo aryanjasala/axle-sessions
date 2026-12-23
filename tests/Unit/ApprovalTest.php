@@ -118,6 +118,26 @@ final class ApprovalTest extends SessionTestCase {
 		$this->assertArrayHasKey( Approval::PENDING, $this->stored( 7 )[ $again ] );
 	}
 
+	public function test_the_buttons_name_a_form_that_is_outside_the_profile_form(): void {
+		$this->sign_in( 'laptop', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0', '203.0.113.7' );
+		list( , $handle ) = $this->sign_in( 'phone' );
+		Functions\when( 'get_current_user_id' )->justReturn( 7 );
+		Functions\when( 'admin_url' )->justReturn( 'https://example.com/wp-admin/admin-post.php' );
+		Functions\expect( 'wp_nonce_field' )->once()->with( 'axle_sessions_approval_' . $handle, '_wpnonce', true );
+
+		ob_start();
+		$this->approval->render_card( $this->users[7] );
+		$card = (string) ob_get_clean();
+		ob_start();
+		$this->approval->render_forms();
+		$forms = (string) ob_get_clean();
+
+		$this->assertStringNotContainsString( '<form', $card );
+		$this->assertSame( 2, substr_count( $card, 'form="axle-sessions-approval-1"' ) );
+		$this->assertStringContainsString( 'id="axle-sessions-approval-1"', $forms );
+		$this->assertStringContainsString( 'value="' . $handle . '"', $forms );
+	}
+
 	public function test_nobody_but_the_accounts_own_browser_may_answer(): void {
 		$this->user( 8, 'bob' );
 		$this->sign_in( 'laptop', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0', '203.0.113.7' );
