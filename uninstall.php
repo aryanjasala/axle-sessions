@@ -52,6 +52,19 @@ function axle_sessions_uninstall_site(): void {
 	foreach ( $names['options'] as $option ) {
 		delete_option( $option );
 	}
+
+	// The wrong-tries counters and the "Sign everyone out" jobs are transients. They expire on their own, but only
+	// without a persistent object cache do they sit in the options table until something reads them.
+	global $wpdb;
+	$like = array(
+		$wpdb->esc_like( '_transient_axle_sessions_' ) . '%',
+		$wpdb->esc_like( '_transient_timeout_axle_sessions_' ) . '%',
+		$wpdb->esc_like( '_site_transient_axle_sessions_' ) . '%',
+		$wpdb->esc_like( '_site_transient_timeout_axle_sessions_' ) . '%',
+	);
+	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Uninstall, to remove leftovers that have no API.
+	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s", $like[0], $like[1], $like[2], $like[3] ) );
+	// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 }
 
 if ( is_multisite() ) {
@@ -74,10 +87,14 @@ if ( is_multisite() ) {
 		$axle_sessions_offset += 100;
 	} while ( $axle_sessions_sites );
 
-	// Settings are network-wide on multisite.
+	// Settings are network-wide on multisite, and so are the site transients.
 	foreach ( axle_sessions_stored_names()['options'] as $axle_sessions_option ) {
 		delete_site_option( $axle_sessions_option );
 	}
+	global $wpdb;
+	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Uninstall, to remove leftovers that have no API.
+	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->sitemeta} WHERE meta_key LIKE %s OR meta_key LIKE %s", $wpdb->esc_like( '_site_transient_axle_sessions_' ) . '%', $wpdb->esc_like( '_site_transient_timeout_axle_sessions_' ) . '%' ) );
+	// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 } else {
 	axle_sessions_uninstall_site();
 }
