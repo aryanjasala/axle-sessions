@@ -16,7 +16,7 @@
   <a href="https://github.com/aryanjasala/axle-sessions/actions/workflows/plugin-check.yml"><img src="https://github.com/aryanjasala/axle-sessions/actions/workflows/plugin-check.yml/badge.svg" alt="Plugin Check"></a>
 </p>
 
-<p align="center">See every device signed in to WordPress, sign out the lost phone, and limit sessions per role.</p>
+<p align="center">Lost a phone or shared a password? See every browser signed in to WordPress, sign one out, and limit sessions per role.</p>
 
 <p align="center">
   <img src=".github/media/demo.gif" alt="Signing out a lost phone from the profile, then signing a user out everywhere from Users > Sessions" width="880">
@@ -47,7 +47,7 @@ WordPress already records every login: the browser, the IP address, when it star
 - **Sign-in history** on each profile: when and where an account signed in over the last 90 days, and how each session ended (signed out, expired, idle, from another device, by an administrator, limit reached, reported, password changed)
 - A message on the login screen saying why you were signed out and when, shown only to the browser that held the session
 - **Sign everyone out** for incidents: keep yourself, leave out roles, optionally retire every password, typed confirm, in batches, with WP-CLI
-- Application passwords too: "This wasn't me" and "Sign everyone out" also revoke application passwords, so a key made in a hijacked session stops working. The incident form shows the count first
+- Application passwords too: "This wasn't me" and "Sign everyone out" also revoke application passwords, so a key made in a hijacked session stops working. "Sign everyone out" has a box to keep them. The incident form shows the count first
 - Let me in by ending the other device: a login refused over the limit shows the person's other devices after the password (and Two Factor) check, and lets them end one and sign in without typing the password again
 - One screen: the policies are the Policies tab on Users > Sessions, and the old Settings address redirects there
 - **Undo for revoked application passwords**: a key revoked by "This wasn't me" or "Sign everyone out" can be restored for 7 days with the same secret, one at a time or all at once. A key made after a reported sign-in started is only restored on its own
@@ -146,7 +146,7 @@ Small plugins that each fill one gap in WordPress, all free with no pro version.
 | | Plugin | What it does |
 | --- | --- | --- |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-page-template-usage/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Page Template Usage](https://github.com/aryanjasala/axle-page-template-usage) | See which template every page uses, and fix the pages on a missing template |
-| <img src="https://raw.githubusercontent.com/aryanjasala/axle-staging-guard/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Staging Guard](https://github.com/aryanjasala/axle-staging-guard) | Stops staging copies from emailing real people, calling live APIs or getting indexed |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-staging-guard/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Staging Guard](https://github.com/aryanjasala/axle-staging-guard) | Stops staging copies from emailing real people or getting indexed, and can block live API calls |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-category-tag-trash/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Category & Tag Trash](https://github.com/aryanjasala/axle-category-tag-trash) | A trash for categories, tags and custom terms, with undo and full restore |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-read-only-mode/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Read-Only Mode](https://github.com/aryanjasala/axle-read-only-mode) | Read-only mode for WordPress during migrations and deploys |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-block-restore/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Block Restore](https://github.com/aryanjasala/axle-block-restore) | Restore a single block from an old revision, not the whole post |

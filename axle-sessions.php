@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Axle Sessions
  * Plugin URI:        https://wordpress.org/plugins/axle-sessions/
- * Description:       See every device signed in to WordPress, revoke one, and limit sessions per role.
+ * Description:       Lost a phone or shared a password? See every browser signed in to WordPress, sign one out, and limit sessions per role.
  * Version:           1.3.2
  * Requires at least: 6.6
  * Requires PHP:      7.4
