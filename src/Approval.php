@@ -152,17 +152,18 @@ final class Approval implements Service {
 			return $user_id;
 		}
 
-		$verifier = $this->sessions->current_verifier();
-		$session  = '' === $verifier ? null : $this->sessions->get( (int) $user_id, $verifier );
-		if ( null === $session || empty( $session[ self::PENDING ] ) ) {
-			return $user_id;
+		foreach ( $this->sessions->from_cookies( (int) $user_id ) as $verifier => $session ) {
+			if ( empty( $session[ self::PENDING ] ) ) {
+				continue;
+			}
+			if ( (int) $session[ self::PENDING ] < time() ) {
+				$this->end( (int) $user_id, (string) $verifier, 'approval_expired' );
+			}
+
+			return false;
 		}
 
-		if ( (int) $session[ self::PENDING ] < time() ) {
-			$this->end( (int) $user_id, $verifier, 'approval_expired' );
-		}
-
-		return false;
+		return $user_id;
 	}
 
 	/**
@@ -248,24 +249,32 @@ final class Approval implements Service {
 	}
 
 	/**
-	 * The user and held session behind the logged-in cookie of this request, if there is one.
+	 * The user and session behind the login cookies of this request, if there is one. A held session comes first.
 	 *
 	 * @return array{user_id: int, verifier: string, session: array}|null
 	 */
 	private function cookie_session(): ?array {
-		$user_id = (int) wp_validate_auth_cookie( '', 'logged_in' );
-		$token   = wp_get_session_token();
-		if ( $user_id < 1 || '' === $token ) {
-			return null;
+		$first = null;
+		foreach ( array( 'logged_in', 'secure_auth', 'auth' ) as $scheme ) {
+			$user_id = (int) wp_validate_auth_cookie( '', $scheme );
+			if ( $user_id < 1 ) {
+				continue;
+			}
+
+			foreach ( $this->sessions->from_cookies( $user_id ) as $verifier => $session ) {
+				$found = array(
+					'user_id'  => $user_id,
+					'verifier' => (string) $verifier,
+					'session'  => $session,
+				);
+				if ( ! empty( $session[ self::PENDING ] ) ) {
+					return $found;
+				}
+				$first = $first ?? $found;
+			}
 		}
 
-		$verifier = Sessions::verifier( $token );
-
-		return array(
-			'user_id'  => $user_id,
-			'verifier' => $verifier,
-			'session'  => $this->sessions->get( $user_id, $verifier ) ?? array(),
-		);
+		return $first;
 	}
 
 	/**
