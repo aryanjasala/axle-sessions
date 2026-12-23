@@ -106,8 +106,10 @@ final class RateLimit {
 	/**
 	 * Whether REMOTE_ADDR looks like a proxy's address and not the visitor's.
 	 *
-	 * True for a private or reserved address, or one in Cloudflare's published IPv4 ranges,
-	 * when no `axle_sessions_rate_limit_ip` filter is in place.
+	 * True for an address in Cloudflare's published IPv4 ranges, or a private or reserved address
+	 * on a request that carries a proxy's forwarding header. A private address without one is
+	 * a visitor on a local or office network. Never true when the site already uses the
+	 * `axle_sessions_rate_limit_ip` filter.
 	 *
 	 * @return bool
 	 */
@@ -117,7 +119,7 @@ final class RateLimit {
 			return false;
 		}
 		if ( false === filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
-			return true;
+			return ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) || ! empty( $_SERVER['HTTP_X_REAL_IP'] ) || ! empty( $_SERVER['HTTP_FORWARDED'] ); // phpcs:ignore WordPressVIPMinimum.Variables.ServerVariables.UserControlledHeaders -- Only whether it is there, the value is never used.
 		}
 
 		$long = ip2long( $ip );
