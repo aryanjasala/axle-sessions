@@ -368,7 +368,8 @@ final class Journal implements Service {
 		 * @param int $max Default 100. Kept between 10 and 500.
 		 */
 		$max = max( 10, min( 500, (int) apply_filters( 'axle_sessions_journal_max', self::MAX ) ) );
-		update_user_meta( $actor, self::META, array_slice( $list, 0, $max ) );
+		// update_user_meta() removes slashes, and a value kept here may hold a PHP class name.
+		update_user_meta( $actor, self::META, wp_slash( array_slice( $list, 0, $max ) ) );
 
 		/**
 		 * Fires when a security change was listed for the session that made it.
@@ -473,7 +474,7 @@ final class Journal implements Service {
 				$list[ $index ]['done'] = time();
 			}
 		}
-		update_user_meta( $actor, self::META, $list );
+		update_user_meta( $actor, self::META, wp_slash( $list ) );
 	}
 
 	/**
@@ -540,7 +541,7 @@ final class Journal implements Service {
 			}
 			$had = true;
 			if ( $keep ) {
-				update_user_meta( $actor, self::META, $keep );
+				update_user_meta( $actor, self::META, wp_slash( $keep ) );
 			} else {
 				delete_user_meta( $actor, self::META );
 			}
