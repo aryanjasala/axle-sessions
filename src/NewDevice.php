@@ -94,7 +94,11 @@ final class NewDevice implements Service {
 		$devices = $first ? array() : $this->recent( (array) ( $stored['devices'] ?? array() ), $now );
 
 		if ( $first ) {
-			foreach ( $this->sessions->for_user( $user->ID ) as $other ) {
+			foreach ( $this->sessions->for_user( $user->ID ) as $other_verifier => $other ) {
+				// The new sign-in itself says nothing about which devices the account used before.
+				if ( $this->sessions->handle( $user->ID, (string) $other_verifier ) === (string) ( $session['handle'] ?? '' ) ) {
+					continue;
+				}
 				$devices[ $this->fingerprint( $other ) ] = array(
 					'label' => $this->label( $other ),
 					'seen'  => (int) ( $other['last_seen'] ?? $other['login'] ?? $now ),
@@ -107,7 +111,7 @@ final class NewDevice implements Service {
 		$known = isset( $devices[ $fingerprint ] ) || isset( $devices[ $this->fingerprint( $session, true ) ] );
 
 		// A sign-in held for approval is only remembered once it is approved, or a denied one would be known next time.
-		$verifier = null === $this->approval || $first || $known ? null : $this->sessions->find( (string) ( $session['handle'] ?? '' ) );
+		$verifier = null === $this->approval || $known ? null : $this->sessions->find( (string) ( $session['handle'] ?? '' ) );
 		$held     = null !== $verifier && $this->approval->hold_session( $user, $verifier['verifier'], $session );
 		if ( ! $held ) {
 			$devices[ $fingerprint ] = array(
@@ -131,7 +135,7 @@ final class NewDevice implements Service {
 			)
 		);
 
-		if ( $first || $known ) {
+		if ( $known || ( $first && ! $held ) ) {
 			return;
 		}
 

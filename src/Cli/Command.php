@@ -756,8 +756,10 @@ final class Command {
 			}
 		}
 
-		\WP_CLI\Utils\format_items( (string) ( $assoc_args['format'] ?? 'table' ), $rows, array( 'user', 'type', 'key', 'why', 'revoked' ) );
-		if ( $revoke ) {
+		$format = (string) ( $assoc_args['format'] ?? 'table' );
+		\WP_CLI\Utils\format_items( $format, $rows, array( 'user', 'type', 'key', 'why', 'revoked' ) );
+		// Only under the table: a script reading json, csv or yaml gets the rows and nothing else.
+		if ( $revoke && 'table' === $format ) {
 			\WP_CLI::success( sprintf( '%d application passwords revoked.', $gone ) );
 		}
 	}
@@ -981,7 +983,11 @@ final class Command {
 			);
 		}
 
-		\WP_CLI\Utils\format_items( (string) ( $assoc_args['format'] ?? 'table' ), $rows, array( 'user', 'idle_sessions_ended', 'oldest_signed_out_at_next_login', 'refused_at_next_login', 'no_device_list' ) );
+		$format = (string) ( $assoc_args['format'] ?? 'table' );
+		\WP_CLI\Utils\format_items( $format, $rows, array( 'user', 'idle_sessions_ended', 'oldest_signed_out_at_next_login', 'refused_at_next_login', 'no_device_list' ) );
+		if ( 'table' !== $format ) {
+			return;
+		}
 		\WP_CLI::line(
 			sprintf(
 				'%d idle session(s) would end, %d user(s) would lose their oldest session and %d would be refused at the next sign-in (%d with no device list). Looked at %d signed-in user(s). Nothing was changed.',

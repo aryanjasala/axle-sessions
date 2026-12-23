@@ -198,6 +198,38 @@ final class Sessions implements Service {
 	}
 
 	/**
+	 * A user's live sessions that any login cookie of this request names, keyed by verifier.
+	 *
+	 * WordPress signs a browser in to wp-admin by its auth cookie and to the front end by its logged-in cookie, and
+	 * wp_get_session_token() reads the second one only. A check that must not be skipped has to look at all of them.
+	 *
+	 * @param int $user_id User ID.
+	 * @return array<string, array>
+	 */
+	public function from_cookies( int $user_id ): array {
+		$user = $user_id > 0 && $this->is_supported() ? get_userdata( $user_id ) : false;
+		if ( ! $user ) {
+			return array();
+		}
+
+		$found = array();
+		foreach ( array( 'logged_in', 'secure_auth', 'auth' ) as $scheme ) {
+			$cookie = wp_parse_auth_cookie( '', $scheme );
+			if ( ! is_array( $cookie ) || empty( $cookie['token'] ) || $cookie['username'] !== $user->user_login ) {
+				continue;
+			}
+
+			$verifier = self::verifier( (string) $cookie['token'] );
+			$session  = $this->get( $user_id, $verifier );
+			if ( null !== $session ) {
+				$found[ $verifier ] = $session;
+			}
+		}
+
+		return $found;
+	}
+
+	/**
 	 * A user's sessions that have not expired, keyed by verifier.
 	 *
 	 * @param int $user_id User ID.

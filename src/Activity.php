@@ -193,29 +193,25 @@ final class Activity implements Service {
 	}
 
 	/**
-	 * The session behind the login cookie, when it belongs to the user WordPress found.
+	 * The session behind the login cookies, when it belongs to the user WordPress found.
 	 *
 	 * @param int $user_id User found so far.
 	 * @return array{user: \WP_User, verifier: string, session: array}|null
 	 */
 	private function cookie_session( int $user_id ): ?array {
-		$cookie = wp_parse_auth_cookie( '', 'logged_in' );
-		if ( ! is_array( $cookie ) || empty( $cookie['token'] ) || empty( $cookie['username'] ) ) {
-			return null;
-		}
-
 		$user = get_userdata( $user_id );
-		if ( ! $user || $user->user_login !== $cookie['username'] ) {
+		if ( ! $user ) {
 			return null;
 		}
 
-		$verifier = Sessions::verifier( (string) $cookie['token'] );
-		$session  = $this->sessions->get( $user_id, $verifier );
+		foreach ( $this->sessions->from_cookies( $user_id ) as $verifier => $session ) {
+			return array(
+				'user'     => $user,
+				'verifier' => (string) $verifier,
+				'session'  => $session,
+			);
+		}
 
-		return null === $session ? null : array(
-			'user'     => $user,
-			'verifier' => $verifier,
-			'session'  => $session,
-		);
+		return null;
 	}
 }
