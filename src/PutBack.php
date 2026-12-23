@@ -401,7 +401,7 @@ final class PutBack {
 					return (bool) delete_user_meta( $user, (string) $entry['object'] );
 				}
 
-				return (bool) update_user_meta( $user, (string) $entry['object'], $entry['before'] );
+				return (bool) update_user_meta( $user, (string) $entry['object'], wp_slash( $entry['before'] ) );
 		}
 
 		return false;
