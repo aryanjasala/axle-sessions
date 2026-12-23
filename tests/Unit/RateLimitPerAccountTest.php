@@ -41,7 +41,7 @@ final class RateLimitPerAccountTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
-		unset( $_SERVER['REMOTE_ADDR'] );
+		unset( $_SERVER['REMOTE_ADDR'], $_SERVER['HTTP_X_FORWARDED_FOR'] );
 		parent::tearDown();
 	}
 
@@ -65,7 +65,8 @@ final class RateLimitPerAccountTest extends TestCase {
 	 * @dataProvider proxy_addresses
 	 */
 	public function test_private_and_cloudflare_addresses_look_like_a_proxy( string $ip, bool $expected ): void {
-		$_SERVER['REMOTE_ADDR'] = $ip;
+		$_SERVER['REMOTE_ADDR']          = $ip;
+		$_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9';
 
 		$this->assertSame( $expected, RateLimit::behind_proxy() );
 	}
@@ -81,9 +82,16 @@ final class RateLimitPerAccountTest extends TestCase {
 		);
 	}
 
+	public function test_a_private_address_without_a_forwarding_header_is_not_flagged(): void {
+		$_SERVER['REMOTE_ADDR'] = '172.18.0.1';
+
+		$this->assertFalse( RateLimit::behind_proxy() );
+	}
+
 	public function test_a_site_that_passes_the_real_address_on_is_not_flagged(): void {
 		Functions\when( 'has_filter' )->justReturn( true );
-		$_SERVER['REMOTE_ADDR'] = '10.0.0.5';
+		$_SERVER['REMOTE_ADDR']          = '10.0.0.5';
+		$_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9';
 
 		$this->assertFalse( RateLimit::behind_proxy() );
 	}
