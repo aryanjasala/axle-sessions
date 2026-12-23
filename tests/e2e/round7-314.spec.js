@@ -66,7 +66,7 @@ test.describe( 'Approve a new sign-in (round 7)', () => {
 		await expect( laptop.page.locator( '.axle-sessions-approval' ) ).toContainText( 'Denied' );
 
 		await phone.page.goto( '/wp-login.php?action=axle_sessions_wait' );
-		await expect( phone.page.locator( '#login' ) ).toContainText( 'was not approved' );
+		await expect( phone.page.locator( '#login' ) ).toContainText( 'The sign-in was denied' );
 		const devices = JSON.parse( wp( 'axle-sessions', 'list', `--for=${ LOGIN }`, '--format=json' ) );
 		expect( devices ).toHaveLength( 1 );
 	} );
