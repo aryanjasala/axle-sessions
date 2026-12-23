@@ -57,6 +57,13 @@ abstract class SessionTestCase extends TestCase {
 	protected $token = '';
 
 	/**
+	 * Session tokens in the other login cookies of the request, by scheme: auth or secure_auth.
+	 *
+	 * @var array<string, string>
+	 */
+	protected array $admin_cookies = array();
+
+	/**
 	 * Callbacks added to the actions a test listens to, so it can run them the way WordPress would.
 	 *
 	 * @var array<string, callable[]>
@@ -125,6 +132,18 @@ abstract class SessionTestCase extends TestCase {
 		Functions\when( 'wp_get_session_token' )->alias(
 			function () {
 				return $this->token;
+			}
+		);
+		// Like WordPress: each scheme reads its own cookie, and wp_get_session_token() the logged-in one only.
+		Functions\when( 'wp_parse_auth_cookie' )->alias(
+			function ( $cookie = '', $scheme = '' ) {
+				$token = $this->admin_cookies[ $scheme ] ?? ( 'logged_in' === $scheme ? $this->token : '' );
+				$user  = reset( $this->users );
+
+				return '' === $token || ! $user ? false : array(
+					'username' => $user->user_login,
+					'token'    => $token,
+				);
 			}
 		);
 		Functions\when( 'wp_salt' )->justReturn( 'unit-test-salt' );
