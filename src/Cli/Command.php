@@ -572,6 +572,9 @@ final class Command {
 	 * [--new-device-email=<on|off>]
 	 * : Email users about logins from a new browser or network.
 	 *
+	 * [--approve-device=<on|off>]
+	 * : Hold a sign-in from a new browser or network until another signed-in browser approves it.
+	 *
 	 * [--device-days=<days>]
 	 * : Days a browser and network stay known.
 	 *
@@ -614,7 +617,7 @@ final class Command {
 			}
 			$changes['not_me_scope'] = (string) $assoc_args['not-me-scope'];
 		}
-		foreach ( array( 'new-device-email', 'mask-ip', 'not-me', 'device-swap' ) as $flag ) {
+		foreach ( array( 'new-device-email', 'approve-device', 'mask-ip', 'not-me', 'device-swap' ) as $flag ) {
 			if ( isset( $assoc_args[ $flag ] ) ) {
 				$changes[ str_replace( '-', '_', $flag ) ] = in_array( strtolower( (string) $assoc_args[ $flag ] ), array( 'on', '1', 'yes', 'true' ), true );
 			}

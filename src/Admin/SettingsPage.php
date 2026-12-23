@@ -244,6 +244,13 @@ final class SettingsPage implements Service {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><?php esc_html_e( 'Approve new sign-ins', 'axle-sessions' ); ?></th>
+						<td>
+							<label><input type="checkbox" name="approve_device" value="1" <?php checked( $settings['approve_device'] ); ?>> <?php esc_html_e( 'Hold a sign-in from a new browser or network until the person approves it from a browser that is already signed in', 'axle-sessions' ); ?></label>
+							<p class="description"><?php esc_html_e( 'The new browser waits on a page that checks every few seconds. The approval shows in the admin bar and on the profile of the browsers already signed in. A denied sign-in, or one nobody answers in 5 minutes, is ended. An account with no other signed-in browser is not held, and the new device email still goes out when it is on.', 'axle-sessions' ); ?></p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row"><?php esc_html_e( 'New device email', 'axle-sessions' ); ?></th>
 						<td>
 							<label><input type="checkbox" name="new_device_email" value="1" <?php checked( $settings['new_device_email'] ); ?>> <?php esc_html_e( 'Email users when they sign in from a new browser or network', 'axle-sessions' ); ?></label>
@@ -403,6 +410,7 @@ final class SettingsPage implements Service {
 			'limit_mode'       => in_array( $mode, Settings::LIMIT_MODES, true ) ? $mode : 'evict_oldest',
 			'device_swap'      => ! empty( $_POST['device_swap'] ),
 			'new_device_email' => ! empty( $_POST['new_device_email'] ),
+			'approve_device'   => ! empty( $_POST['approve_device'] ),
 			'device_days'      => isset( $_POST['device_days'] ) ? max( 1, min( 365, absint( $_POST['device_days'] ) ) ) : 30,
 			'mask_ip'          => ! empty( $_POST['mask_ip'] ),
 			'not_me'           => ! empty( $_POST['not_me'] ),

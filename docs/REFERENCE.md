@@ -155,6 +155,15 @@ On the Policies tab, **Preview who this affects** applies the policies in the fo
 
 The scan runs in slices of a few seconds with **Keep scanning**, like "Sign everyone out", and the result is kept for an hour in the `axle_sessions_preview` user meta of the person looking. **Save anyway** saves the previewed settings.
 
+## Approve new sign-ins
+
+Off by default (Policies tab, **Approve new sign-ins**, or `wp axle-sessions settings --approve-device=on`). When a sign-in comes from a browser and network the account has not used lately, and the account has another live session, the new session is held:
+
+- The session is stored like any other, with an `axle_sessions_pending` time inside its `session_tokens` entry. While it is set, `determine_current_user` returns nobody for that session, so wp-admin, the front end and REST cookie authentication see a signed-out visitor. `auth_redirect` and the sign-in form send that browser to `wp-login.php?action=axle_sessions_wait`, a page that checks again every 5 seconds.
+- The account's other browsers get **New sign-in waiting** in the admin bar and an **Approve** / **Deny** card on their own profile. Nothing is shown on other screens. Another person cannot answer: an administrator ends a session from Users > Sessions.
+- Approve clears the time, remembers the device and fires `axle_sessions_device_approved`. Deny, or `axle_sessions_approval_minutes` (default 5, 1 to 60) without an answer, ends the session; the sign-in history records it as `denied` or `approval_expired`. A denied device is not remembered, so it is held again next time.
+- The first sign-in the plugin sees for an account, a known device, and an account with no other live session are never held. For an account with Two Factor the hold starts after the second step. The new device email, when it is on, is sent either way.
+
 ## Check accounts
 
 Users > Sessions > Check accounts reads the accounts you may manage, 100 at a time (`axle_sessions_check_slice`), and lists what looks wrong. It only reads; press **Check accounts**, then **Check the next accounts** for the following slice. Three rules, none of which needs a location database:
@@ -210,6 +219,11 @@ Elevate and Axle Agent Approvals close their own doors from these:
 
 | Hook | Type | Use |
 | --- | --- | --- |
+| `axle_sessions_approval_required` | filter | `( bool $hold, WP_User $user, array $session )`. Whether a sign-in from a new device is held. Default true |
+| `axle_sessions_approval_minutes` | filter | `( int $minutes )`. Minutes a held sign-in waits. Default 5, 1 to 60 |
+| `axle_sessions_device_held` | action | `( WP_User $user, array $session )`. A sign-in was held for approval |
+| `axle_sessions_device_approved` | action | `( WP_User $user, array $session )`. A held sign-in was approved |
+| `axle_sessions_device_denied` | action | `( WP_User $user, array $session )`. A held sign-in was denied |
 | `axle_sessions_check_stale_days` | filter | `( int $days )`. Days without use that make an application password look forgotten in Check accounts. Default 90, 7 to 3650 |
 | `axle_sessions_check_slice` | filter | `( int $size )`. Accounts one slice of Check accounts looks at. Default 100, 10 to 1000 |
 | `axle_sessions_check_findings` | filter | `( array $found, WP_User $user, array $sessions )`. What the check found on one account. Each finding has type, user, id, name and detail |
