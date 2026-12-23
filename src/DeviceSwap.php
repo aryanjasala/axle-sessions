@@ -366,13 +366,17 @@ final class DeviceSwap implements Service {
 		$nonce  = isset( $_POST['axle_sessions_nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['axle_sessions_nonce'] ) ) : '';
 		// phpcs:enable WordPress.Security.NonceVerification
 
-		if ( $this->is_limited() ) {
+		$named = $this->cookie_user();
+		if ( $this->is_limited( $named ) ) {
 			$this->expired( 429 );
 		}
 
 		$found = $this->lookup();
 		if ( null === $found || ! $this->settings->device_swap_enabled( $found['user'] ) ) {
-			$this->count_failure();
+			// Only a wrong token for a real account counts: a made-up one cannot succeed, and must not lock anyone out.
+			if ( $named > 0 && get_userdata( $named ) ) {
+				$this->count_failure( $named );
+			}
 			$this->expired( 403 );
 		}
 
@@ -391,7 +395,7 @@ final class DeviceSwap implements Service {
 
 		// Past this point the token is used up, whatever happens.
 		if ( ! hash_equals( $this->form_token( $found['token'] ), $form ) ) {
-			$this->count_failure();
+			$this->count_failure( $user->ID );
 			$this->expired( 403 );
 		}
 
@@ -599,7 +603,7 @@ final class DeviceSwap implements Service {
 			AxleUi::guest_page(
 				array(
 					'title'  => __( 'Too many tries', 'axle-sessions' ),
-					'error'  => esc_html__( 'Too many attempts from this network. Wait a few minutes, then reload this page or sign in again.', 'axle-sessions' ),
+					'error'  => esc_html__( 'Too many tries. Wait a few minutes, then reload this page or sign in again.', 'axle-sessions' ),
 					'status' => 429,
 					'links'  => array( array( wp_login_url(), __( 'Back to the sign-in page', 'axle-sessions' ) ) ),
 				)
@@ -650,11 +654,12 @@ final class DeviceSwap implements Service {
 	}
 
 	/**
-	 * Slows down someone guessing tokens: too many misses from one address.
+	 * Slows down someone guessing tokens: too many misses for one account from one address.
 	 *
+	 * @param int $user_id The account the cookie names, 0 for none.
 	 * @return bool
 	 */
-	private function is_limited(): bool {
+	private function is_limited( int $user_id ): bool {
 		/**
 		 * Filters how many wrong device-list tokens one network address may try in 15 minutes.
 		 *
@@ -662,14 +667,27 @@ final class DeviceSwap implements Service {
 		 */
 		$max = max( 3, (int) apply_filters( 'axle_sessions_device_swap_attempts', 10 ) );
 
-		return RateLimit::is_limited( 'device_swap', $max );
+		return RateLimit::is_limited( 'device_swap', $max, $user_id );
 	}
 
 	/**
-	 * Counts one miss.
+	 * Counts one miss for an account.
+	 *
+	 * @param int $user_id The account the token names.
 	 */
-	private function count_failure(): void {
-		RateLimit::count_failure( 'device_swap' );
+	private function count_failure( int $user_id ): void {
+		RateLimit::count_failure( 'device_swap', $user_id );
+	}
+
+	/**
+	 * The account the device list cookie names, wrong token or not.
+	 *
+	 * @return int 0 when there is no cookie.
+	 */
+	private function cookie_user(): int {
+		$name = self::cookie_name();
+
+		return isset( $_COOKIE[ $name ] ) ? RateLimit::user_in( sanitize_text_field( wp_unslash( $_COOKIE[ $name ] ) ) ) : 0; // phpcs:ignore WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___COOKIE
 	}
 
 	/**
