@@ -4,7 +4,7 @@ Tags: sessions, security, login, logout, devices
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -143,6 +143,20 @@ No. The plugin reads sessions from user meta, where WordPress keeps them by defa
 6. Sign everyone out, with the application passwords to revoke.
 
 == Changelog ==
+
+= 1.3.0 =
+* New: approve a new sign-in from a browser already signed in
+* New: check accounts for keys and sessions that look wrong
+* Fix: a login written during a session change is no longer lost
+* Fix: texts name the real number of days, not always 7
+* Fix: uninstall also removes the plugin's transients
+* Fix: privacy export and erase cover changes others made to you
+* Fix: save a policy preview only when it is fresh and current
+* Fix: Put back of a role respects who may assign it
+* Fix: a new IP address alone no longer sends a new device email
+* Fix: wrong tries are counted per account, and one press wins
+* Fix: Restore all skips keys made in the weeks before an incident
+* Fix: the cut-off account can no longer restore its own keys
 
 = 1.2.0 =
 * New: undo for revoked keys, put back, policy preview
