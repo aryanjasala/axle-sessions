@@ -4,7 +4,7 @@ Tags: sessions, security, login, logout, devices
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -143,6 +143,9 @@ No. The plugin reads sessions from user meta, where WordPress keeps them by defa
 6. Sign everyone out, with the application passwords to revoke.
 
 == Changelog ==
+
+= 1.3.1 =
+* Fix: hold new sign-ins with any login cookie and any session limit
 
 = 1.3.0 =
 * New: approve a new sign-in from a browser already signed in

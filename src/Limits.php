@@ -85,6 +85,7 @@ final class Limits implements Service {
 		add_action( 'set_logged_in_cookie', array( $this, 'after_login' ), 10, 6 );
 		add_filter( 'auth_cookie_expiration', array( $this, 'lifetime' ), 20, 3 );
 		add_action( 'init', array( $this, 'resume_waiting' ), 1 );
+		add_action( 'axle_sessions_device_approved', array( $this, 'after_approval' ), 5, 2 );
 	}
 
 	/**
@@ -226,31 +227,48 @@ final class Limits implements Service {
 			return;
 		}
 
-		$verifier = $this->sessions->current_verifier();
-		$session  = '' === $verifier ? null : $this->sessions->get( $user_id, $verifier );
-		if ( null === $session || empty( $session[ self::WAITING ] ) ) {
-			return;
-		}
-
 		$user = get_userdata( $user_id );
 		if ( ! $user ) {
 			return;
 		}
 
-		unset( $session[ self::WAITING ] );
-		$this->sessions->update( $user_id, $verifier, $session );
-		$this->start( $user, $verifier, $session );
+		foreach ( $this->sessions->from_cookies( $user_id ) as $verifier => $session ) {
+			if ( empty( $session[ self::WAITING ] ) ) {
+				continue;
+			}
+
+			unset( $session[ self::WAITING ] );
+			$this->sessions->update( $user_id, (string) $verifier, $session );
+			$this->start( $user, (string) $verifier, $session );
+		}
+	}
+
+	/**
+	 * Applies the limit to a sign-in that was held, now that another browser approved it.
+	 *
+	 * @param \WP_User $user    The user.
+	 * @param array    $session The approved session, with its handle.
+	 */
+	public function after_approval( \WP_User $user, array $session ): void {
+		$found = $this->sessions->find( (string) ( $session['handle'] ?? '' ) );
+		if ( null !== $found && $found['user_id'] === $user->ID ) {
+			$this->enforce_limit( $user, $found['verifier'], $found['session'] );
+		}
 	}
 
 	/**
 	 * Applies the limit to a new session and, when it survives, announces it.
+	 *
+	 * Announcing it can hold it for approval. Where the limit signs out older sessions, that is decided first: a sign-in
+	 * nobody has approved must not end the sessions that could answer it. The limit follows once it is approved.
 	 *
 	 * @param \WP_User $user     The user.
 	 * @param string   $verifier The new session.
 	 * @param array    $session  The new session's data.
 	 */
 	private function start( \WP_User $user, string $verifier, array $session ): void {
-		if ( ! $this->enforce_limit( $user, $verifier, $session ) ) {
+		$blocks = 'block' === $this->settings->limit_mode( $user );
+		if ( $blocks && ! $this->enforce_limit( $user, $verifier, $session ) ) {
 			return;
 		}
 
@@ -263,6 +281,11 @@ final class Limits implements Service {
 		 * @param array    $session Session data: expiration, ip, ua, login, last_seen and handle.
 		 */
 		do_action( 'axle_sessions_session_started', $user, $session + array( 'handle' => $this->sessions->handle( $user->ID, $verifier ) ) );
+
+		$now = $blocks ? null : $this->sessions->get( $user->ID, $verifier );
+		if ( null !== $now && empty( $now[ Approval::PENDING ] ) ) {
+			$this->enforce_limit( $user, $verifier, $now );
+		}
 	}
 
 	/**
@@ -344,7 +367,7 @@ final class Limits implements Service {
 	}
 
 	/**
-	 * A user's sessions, after signing out the idle ones.
+	 * A user's sessions, after signing out the idle ones. Sign-ins held for approval are not logins yet, so they do not count.
 	 *
 	 * @param \WP_User $user User.
 	 * @return array<string, array>
@@ -355,6 +378,10 @@ final class Limits implements Service {
 		$now      = time();
 
 		foreach ( $sessions as $verifier => $session ) {
+			if ( ! empty( $session[ Approval::PENDING ] ) ) {
+				unset( $sessions[ $verifier ] );
+				continue;
+			}
 			if ( Sessions::is_idle( $session, $minutes, $now ) ) {
 				$this->sessions->forget( $user->ID, (string) $verifier );
 				unset( $sessions[ $verifier ] );
