@@ -37,9 +37,9 @@ Password checks that create no session, such as XML-RPC and application password
 
 ## New device email
 
-Off by default. When it is on, a user gets an email when they sign in from a browser and IP address pair not seen on their account in the last 30 days (the setting next to it). Browser here means the browser and system, such as "Safari on iOS", without the version, so an update is not a new device.
+Off by default. When it is on, a user gets an email when they sign in from a browser and network not seen on their account in the last 30 days (the setting next to it). The network is the IPv4 /24 or the IPv6 /48 of the address, so moving between Wi-Fi and mobile data of one provider is not a new device. Browser here means the browser and system, such as "Safari on iOS", without the version, so an update is not a new device.
 
-Sessions are deleted when they end, so the plugin keeps a short memory per user in the `axle_sessions_devices` user meta: an HMAC of each browser, system and IP address, with the browser label and when it was last seen. The IP address itself is not kept. At most 50 entries per user.
+Sessions are deleted when they end, so the plugin keeps a short memory per user in the `axle_sessions_devices` user meta: an HMAC of each browser, system and network, with the browser label and when it was last seen. The IP address itself is not kept. At most 50 entries per user.
 
 The first login the plugin sees for a user only fills that memory (from their current sessions too), so turning the email on does not email everyone.
 
@@ -224,8 +224,10 @@ Elevate and Axle Agent Approvals close their own doors from these:
 | `axle_sessions_parse_user_agent` | filter | `( array $parsed, string $ua )`. `browser`, `version`, `os`, `device` (desktop, mobile, tablet, bot or unknown) and `label`. Plug in a parser library here |
 | `axle_sessions_mask_ip` | filter | `( bool $mask, string $ip, int $user_id )`. Whether to store a shortened IP address (the last part of IPv4 set to zero, the last 80 bits of IPv6) |
 | `axle_sessions_new_device_email` | filter | `( array\|false $email, WP_User $user, array $session )`. `to`, `subject`, `message` and `headers`. Return false or an empty `to` to skip it |
-| `axle_sessions_device_memory_days` | filter | `( int $days )`. Days a browser and IP address stay known. From the setting, 1 to 365 |
-| `axle_sessions_device_limit` | filter | `( int $max )`. Browser and IP address pairs remembered per user. Default 50 |
+| `axle_sessions_device_memory_days` | filter | `( int $days )`. Days a browser and network stay known. From the setting, 1 to 365 |
+| `axle_sessions_device_limit` | filter | `( int $max )`. Browser and network pairs remembered per user. Default 50 |
+| `axle_sessions_device_fingerprint` | filter | `( string $hash, array $session )`. The fingerprint that decides whether a sign-in is a new device. Same fingerprint, same device |
+| `axle_sessions_device_network_bits` | filter | `( int $bits, string $ip )`. Leading address bits that tell one network from another. Default 24 for IPv4 and 48 for IPv6 |
 | `axle_sessions_blocked_login_message` | filter | `( string $message, WP_User $user, int $max, int $active )`. The login form error in refuse mode. It states the limit and the sessions the user has now apart, since a lowered limit can leave someone over it. Basic HTML allowed |
 | `axle_sessions_confirm_message` | filter | `( string $message, int[] $users, int $sessions, bool $you )`. The question asked before users are signed out everywhere. `$you` is true when the person asking is one of them, and then the default answer keeps their browser signed in |
 | `axle_sessions_notice` | filter | `( string $text, string $code, int $count, string $user )`. The notice after a sign out from a screen. `$code` is `revoked`, `not_found`, `signed_out_others`, `signed_out_user` or `bulk`; `$user` is the login for `signed_out_user` |
@@ -247,7 +249,7 @@ Elevate and Axle Agent Approvals close their own doors from these:
 | `axle_sessions_session_evicted` | action | `( int $user_id, array $evicted, array $new )`. An old session was signed out to make room for a new login |
 | `axle_sessions_login_blocked` | action | `( WP_User $user, int $max, int $active )`. A login was refused over the limit |
 | `axle_sessions_idle_session_ended` | action | `( int $user_id, array $session, string $context )`. An idle session was signed out. `$context` is `request`, `login` or `prune` |
-| `axle_sessions_new_device_login` | action | `( WP_User $user, array $session )`. A login from a browser and IP address pair not seen recently |
+| `axle_sessions_new_device_login` | action | `( WP_User $user, array $session )`. A login from a browser and network not seen recently |
 | `axle_sessions_before_bulk` | action | `( string $action, string[] $handles )`. Before a bulk sign out on Users > Sessions. `$action` is `revoke` or `sign_out` |
 | `axle_sessions_after_bulk` | action | `( string $action, string[] $handles, int $count )`. After a bulk sign out |
 | `axle_sessions_pruned` | action | `( array $result )`. After a batch of the clean-up: `users`, `expired`, `idle`, `last` and `done` |
