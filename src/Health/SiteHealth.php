@@ -8,6 +8,7 @@
 namespace AryanX\Axle\Sessions\Health;
 
 use AryanX\Axle\Sessions\Admin\SessionsPage;
+use AryanX\Axle\Sessions\Front\Account;
 use AryanX\Axle\Sessions\NotMe;
 use AryanX\Axle\Sessions\RateLimit;
 use AryanX\Axle\Sessions\Admin\SettingsPage;
@@ -47,16 +48,25 @@ final class SiteHealth implements Service {
 	private ?NotMe $not_me;
 
 	/**
+	 * The My Account page.
+	 *
+	 * @var Account|null
+	 */
+	private ?Account $account;
+
+	/**
 	 * Sets up the check.
 	 *
 	 * @param Settings $settings Saved settings.
 	 * @param Sessions $sessions Session store.
 	 * @param NotMe    $not_me   "This wasn't me" reports. Without it the check skips them.
+	 * @param Account  $account  The My Account page. Without it the check skips it.
 	 */
-	public function __construct( Settings $settings, Sessions $sessions, ?NotMe $not_me = null ) {
+	public function __construct( Settings $settings, Sessions $sessions, ?NotMe $not_me = null, ?Account $account = null ) {
 		$this->settings = $settings;
 		$this->sessions = $sessions;
 		$this->not_me   = $not_me;
+		$this->account  = $account;
 	}
 
 	/**
@@ -110,6 +120,19 @@ final class SiteHealth implements Service {
 					count( $reports )
 				),
 				sprintf( '<p><a href="%s">%s</a></p>', esc_url( SessionsPage::url() ), esc_html__( 'See the reports', 'axle-sessions' ) )
+			);
+		}
+
+		if ( null !== $this->account && 'taken' === $this->account->state() ) {
+			return $this->result(
+				'recommended',
+				__( '"Your devices" is not in My Account', 'axle-sessions' ),
+				sprintf(
+					/* translators: %s: endpoint slug, such as "devices". */
+					__( 'Another page or plugin already uses the "%s" address in My Account, so the page was not added. Use the axle_sessions_front_endpoint filter to give it another address, or turn off what uses it.', 'axle-sessions' ),
+					Account::slug()
+				),
+				$actions
 			);
 		}
 

@@ -244,6 +244,16 @@ final class SettingsPage implements Service {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><?php esc_html_e( 'Your devices page', 'axle-sessions' ); ?></th>
+						<td>
+							<?php if ( class_exists( 'WooCommerce' ) ) : ?>
+								<input type="hidden" name="my_account_shown" value="1">
+								<label><input type="checkbox" name="my_account" value="1" <?php checked( $settings['my_account'] ); ?>> <?php esc_html_e( 'Show "Your devices" in WooCommerce My Account, where customers see and sign out their own devices', 'axle-sessions' ); ?></label>
+							<?php endif; ?>
+							<p class="description"><?php esc_html_e( 'Appears in My Account before Log out when the box is ticked (WooCommerce only), and on any page where you add the "Your devices" block.', 'axle-sessions' ); ?></p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row"><?php esc_html_e( 'Approve new sign-ins', 'axle-sessions' ); ?></th>
 						<td>
 							<label><input type="checkbox" name="approve_device" value="1" <?php checked( $settings['approve_device'] ); ?>> <?php esc_html_e( 'Hold a sign-in from a new browser or network until the person approves it from a browser that is already signed in', 'axle-sessions' ); ?></label>
@@ -416,7 +426,9 @@ final class SettingsPage implements Service {
 			'not_me'           => ! empty( $_POST['not_me'] ),
 			'not_me_scope'     => $scope,
 			'history_days'     => isset( $_POST['history_days'] ) ? max( 0, min( 365, absint( $_POST['history_days'] ) ) ) : 90,
-		);
+		)
+		// The box is only on the form when WooCommerce is active, so the saved choice is otherwise kept.
+		+ ( isset( $_POST['my_account_shown'] ) ? array( 'my_account' => ! empty( $_POST['my_account'] ) ) : array() );
 		// phpcs:enable WordPress.Security.NonceVerification
 	}
 

@@ -8,6 +8,7 @@
 namespace AryanX\Axle\Sessions\Cli;
 
 use AryanX\Axle\Sessions\AccountCheck;
+use AryanX\Axle\Sessions\Front\Account;
 use AryanX\Axle\Sessions\AppPasswords;
 use AryanX\Axle\Sessions\AppPasswordVault;
 use AryanX\Axle\Sessions\History;
@@ -108,6 +109,13 @@ final class Command {
 	private ?AccountCheck $check;
 
 	/**
+	 * The My Account page.
+	 *
+	 * @var Account|null
+	 */
+	private ?Account $account;
+
+	/**
 	 * Sets up the command.
 	 *
 	 * @param Settings           $settings Saved settings.
@@ -121,8 +129,10 @@ final class Command {
 	 * @param PutBack|null       $put_back Put back.
 	 * @param PolicyPreview|null $preview  The dry run of a policy change.
 	 * @param AccountCheck|null  $check    The account check.
+	 * @param Account|null       $account  The My Account page.
 	 */
-	public function __construct( Settings $settings, Sessions $sessions, Pruner $pruner, SharedLogins $shared, History $history, NotMe $not_me, Incident $incident, ?Journal $journal = null, ?PutBack $put_back = null, ?PolicyPreview $preview = null, ?AccountCheck $check = null ) {
+	public function __construct( Settings $settings, Sessions $sessions, Pruner $pruner, SharedLogins $shared, History $history, NotMe $not_me, Incident $incident, ?Journal $journal = null, ?PutBack $put_back = null, ?PolicyPreview $preview = null, ?AccountCheck $check = null, ?Account $account = null ) {
+		$this->account  = $account;
 		$this->check    = $check;
 		$this->journal  = $journal;
 		$this->put_back = $put_back;
@@ -590,6 +600,9 @@ final class Command {
 	 * [--history-days=<days>]
 	 * : Days sign-in history is kept. 0 keeps none.
 	 *
+	 * [--my-account=<on|off>]
+	 * : Show "Your devices" in WooCommerce My Account. Listing the settings also says whether the page is there.
+	 *
 	 * [--format=<format>]
 	 * : table or json, when showing.
 	 * ---
@@ -617,7 +630,7 @@ final class Command {
 			}
 			$changes['not_me_scope'] = (string) $assoc_args['not-me-scope'];
 		}
-		foreach ( array( 'new-device-email', 'approve-device', 'mask-ip', 'not-me', 'device-swap' ) as $flag ) {
+		foreach ( array( 'new-device-email', 'approve-device', 'mask-ip', 'not-me', 'device-swap', 'my-account' ) as $flag ) {
 			if ( isset( $assoc_args[ $flag ] ) ) {
 				$changes[ str_replace( '-', '_', $flag ) ] = in_array( strtolower( (string) $assoc_args[ $flag ] ), array( 'on', '1', 'yes', 'true' ), true );
 			}
@@ -637,6 +650,11 @@ final class Command {
 
 		$all = $this->settings->all();
 		unset( $all['policies'] );
+		if ( null !== $this->account ) {
+			// on, off, taken (the address is used by something else) or no-woocommerce.
+			$all['my_account_page'] = $this->account->state();
+			$all['my_account_slug'] = Account::slug();
+		}
 		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
 			\WP_CLI::line( (string) wp_json_encode( $all ) );
 			return;

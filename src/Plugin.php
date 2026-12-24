@@ -228,7 +228,7 @@ final class Plugin {
 			$journal,
 			$undo,
 			new UsersColumn( $this->sessions ),
-			new SiteHealth( $this->settings, $this->sessions, $this->not_me ),
+			new SiteHealth( $this->settings, $this->sessions, $this->not_me, $account ),
 			$account,
 			new Block( $devices ),
 			new Controller( $this->sessions, $devices ),
@@ -239,7 +239,7 @@ final class Plugin {
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			\WP_CLI::add_command( 'axle-sessions', new Command( $this->settings, $this->sessions, $this->pruner, $this->shared, $this->history, $this->not_me, $this->incident, $journal, $put_back, $preview, $check ) );
+			\WP_CLI::add_command( 'axle-sessions', new Command( $this->settings, $this->sessions, $this->pruner, $this->shared, $this->history, $this->not_me, $this->incident, $journal, $put_back, $preview, $check, $account ) );
 		}
 	}
 }
