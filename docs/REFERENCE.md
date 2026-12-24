@@ -335,6 +335,8 @@ Elevate and Axle Agent Approvals close their own doors from these:
 | `axle_sessions_incident_started` | action | `( array $job )`. Sign everyone out started |
 | `axle_sessions_incident_finished` | action | `( array $entry, array $job )`. Sign everyone out visited every user |
 | `axle_sessions_settings_saved` | action | `( array $settings, array $old )`. The policies or settings changed, from the screen or WP-CLI |
+| `axle_sessions_works_with` | filter | `( array $pair )`. The "Works well with Axle Agent Approvals" line above the footer: `name`, `url` and `text`, where `%s` becomes the linked name. It is hidden once that plugin is active. Return an empty array to hide it always |
+| `axle_sessions_before_footer` | action | Fires above the footer of the plugin's own screens |
 
 Every `$session` array passed to an action has `expiration`, `ip`, `ua`, `login`, `last_seen` and `handle`. Never the token or the verifier.
 

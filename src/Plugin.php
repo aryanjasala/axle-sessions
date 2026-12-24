@@ -13,6 +13,7 @@ use AryanX\Axle\Sessions\Admin\SessionsPage;
 use AryanX\Axle\Sessions\Admin\SettingsPage;
 use AryanX\Axle\Sessions\Admin\Undo;
 use AryanX\Axle\Sessions\Admin\UsersColumn;
+use AryanX\Axle\Sessions\Admin\FamilyLine;
 use AryanX\Axle\Sessions\Cli\Command;
 use AryanX\Axle\Sessions\Front\Account;
 use AryanX\Axle\Sessions\Front\Block;
@@ -232,6 +233,7 @@ final class Plugin {
 			$account,
 			new Block( $devices ),
 			new Controller( $this->sessions, $devices ),
+			new FamilyLine(),
 		);
 
 		foreach ( $services as $service ) {
