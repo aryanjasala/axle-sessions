@@ -438,7 +438,7 @@ final class Sessions implements Service {
 		 *
 		 * @param int    $user_id User the session belonged to.
 		 * @param array  $session Session data: expiration, ip, ua, login, last_seen and handle.
-		 * @param string $context profile, admin, bulk, cli, swap, not_me, or password (the password changed, so the session stopped working).
+		 * @param string $context profile, admin, bulk, front, cli, swap, not_me, or password (the password changed, so the session stopped working).
 		 */
 		do_action( 'axle_sessions_session_revoked', $user_id, $session + array( 'handle' => $this->handle( $user_id, $verifier ) ), $context );
 
