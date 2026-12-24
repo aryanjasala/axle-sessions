@@ -23,6 +23,12 @@ Axle Sessions shows those sessions and lets you end them.
 * **Sign-in history**: when and where the account signed in over the last 90 days, and how each session ended: signed out, expired, idle, signed out from another device, signed out by an administrator, device limit reached, reported as "This wasn't me", or password changed.
 * A **message on the login screen** that says why you were signed out and when, shown only to the browser that held the session.
 
+**For customers and members, without wp-admin:**
+
+* **Your devices** in WooCommerce's My Account: each device, its IP address and when it was last active, with a button to sign one out or all the others, and the last 10 sign-ins. Off until you turn it on.
+* A **Your devices block** for any page, for sites without WooCommerce. Signed-out visitors only see a sign-in link.
+* With "Refuse the new login", a customer who is over the limit on the shop's login form can sign out another device and get in.
+
 **For administrators:**
 
 * **Users > Sessions**: every active session on the site, with search by user or IP address, a role filter, sorting and paging. Sign out one session, or sign a user out everywhere, one at a time or in bulk.
@@ -97,7 +103,11 @@ Set the session length for the role, with and without "Remember Me". For forgott
 
 = I am locked out by a session limit. What happens? =
 
-With "Refuse the new login", a person who signs in on the WordPress login form with the right password (and Two Factor code, if used) can end one of their other sessions and get in. This is offered to accounts with Two Factor and to accounts that cannot manage options or promote users, unless you turn it off. The default, signing out the oldest session, locks nobody out. An administrator without Two Factor is never offered it, so a stolen password alone cannot push out their session. The list works once, in that browser, for 10 minutes. With it turned off in the Policies tab, or for an account it is not offered to, a refusal stands until a session ends or an administrator signs one out.
+With "Refuse the new login", a person who signs in on the WordPress or WooCommerce login form with the right password (and Two Factor code, if used) can end one of their other sessions and get in. This is offered to accounts with Two Factor and to accounts that cannot manage options or promote users, unless you turn it off. The default, signing out the oldest session, locks nobody out. An administrator without Two Factor is never offered it, so a stolen password alone cannot push out their session. The list works once, in that browser, for 10 minutes. With it turned off in the Policies tab, or for an account it is not offered to, a refusal stands until a session ends or an administrator signs one out.
+
+= My customers never see wp-admin. Where do they sign a device out? =
+
+With WooCommerce, tick "Show Your devices in WooCommerce My Account" under Users > Sessions > Policies. They get a "Your devices" page in My Account. Without WooCommerce, or on any other page, add the "Your devices" block. Each person only ever sees and ends their own sessions.
 
 = Does it work if sessions are stored somewhere else? =
 
