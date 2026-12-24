@@ -377,7 +377,7 @@ final class Command {
 	 * : Also make every password stop working.
 	 *
 	 * [--keep-app-passwords]
-	 * : Leave application passwords alone. By default every application password is revoked too, except those of the --keep-user account.
+	 * : Leave application passwords alone. By default they are revoked too, except those of the --keep-user account, the user running the command and left-out roles.
 	 *
 	 * [--yes]
 	 * : Do not ask first.
@@ -402,7 +402,7 @@ final class Command {
 		$passwords = isset( $assoc_args['require-new-passwords'] );
 		$apps      = ! isset( $assoc_args['keep-app-passwords'] );
 
-		\WP_CLI::confirm( 'Sign every user out' . ( $passwords ? ', make every password stop working' : '' ) . ( $apps ? ' and revoke every application password' : '' ) . '? This cannot be undone.', $assoc_args );
+		\WP_CLI::confirm( 'Sign every user out' . ( $passwords ? ', make every password stop working' : '' ) . ( $apps ? ' and revoke their application passwords' : '' ) . '? This cannot be undone.', $assoc_args );
 
 		$job = $this->incident->run_all(
 			array(

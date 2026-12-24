@@ -964,7 +964,7 @@ final class SessionsPage implements Service {
 		?>
 		<section class="axle-card axle-card--danger axle-sessions-danger" aria-labelledby="axle-sessions-danger-title">
 			<h2 class="axle-card__title" id="axle-sessions-danger-title"><?php esc_html_e( 'Sign everyone out', 'axle-sessions' ); ?></h2>
-			<p><?php esc_html_e( 'For an incident, such as a leaked password list or a stolen laptop. Every person is signed out and every application password is revoked. You can keep yourself signed in, leave out some roles, and make every password stop working.', 'axle-sessions' ); ?></p>
+			<p><?php esc_html_e( 'For an incident, such as a leaked password list or a stolen laptop. Every person is signed out, and their application passwords are revoked unless you untick that box. Yours are always kept. You can keep yourself signed in, leave out some roles, and make every password stop working.', 'axle-sessions' ); ?></p>
 			<p class="axle-actions"><a class="button axle-button--danger" href="<?php echo esc_url( self::url( array( 'axle_sessions_incident' => 1 ) ) ); ?>"><?php esc_html_e( 'Sign everyone out', 'axle-sessions' ); ?></a></p>
 			<?php $log = array_slice( $this->incident->log(), 0, 3 ); ?>
 			<?php if ( $log ) : ?>
