@@ -10,6 +10,7 @@ namespace AryanX\Axle\Sessions\Admin;
 use AryanX\Axle\Sessions\Access;
 use AryanX\Axle\Sessions\History;
 use AryanX\Axle\Sessions\NotMe;
+use AryanX\Axle\Sessions\Overview;
 use AryanX\Axle\Sessions\Service;
 use AryanX\Axle\Sessions\Sessions;
 use AryanX\Axle\Sessions\SharedLogins;
@@ -58,6 +59,13 @@ final class ProfileSessions implements Service {
 	private NotMe $not_me;
 
 	/**
+	 * The rows shown, shared with the front end.
+	 *
+	 * @var Overview
+	 */
+	private Overview $overview;
+
+	/**
 	 * Sets up the section.
 	 *
 	 * @param Sessions     $sessions Session store.
@@ -70,6 +78,7 @@ final class ProfileSessions implements Service {
 		$this->shared   = $shared;
 		$this->history  = $history;
 		$this->not_me   = $not_me;
+		$this->overview = new Overview( $sessions, $history );
 	}
 
 	/**
@@ -172,7 +181,7 @@ final class ProfileSessions implements Service {
 		}
 
 		$own    = get_current_user_id() === $user->ID;
-		$rows   = $this->sessions->list_for_user( $user->ID );
+		$rows   = $this->overview->sessions( $user->ID );
 		$flag   = $this->shared->get( $user->ID );
 		$shared = $this->shared->handles( $user->ID );
 		$back   = $own ? self_admin_url( 'profile.php' ) : add_query_arg( 'user_id', $user->ID, self_admin_url( 'user-edit.php' ) );
@@ -218,7 +227,7 @@ final class ProfileSessions implements Service {
 					<?php foreach ( $rows as $row ) : ?>
 						<tr class="axle-sessions-session<?php echo $row['current'] ? ' is-current' : ''; ?>" data-handle="<?php echo esc_attr( $row['handle'] ); ?>">
 							<td class="axle-sessions-device-cell"><?php echo wp_kses( Display::device( $row, in_array( $row['handle'], $shared, true ) ), Display::ALLOWED ); ?></td>
-							<td class="axle-sessions-ip" data-colname="<?php esc_attr_e( 'IP address', 'axle-sessions' ); ?>"><?php echo esc_html( '' !== $row['ip'] ? $row['ip'] : __( 'Unknown', 'axle-sessions' ) ); ?></td>
+							<td class="axle-sessions-ip" data-colname="<?php esc_attr_e( 'IP address', 'axle-sessions' ); ?>"><?php echo esc_html( Overview::ip_label( $row ) ); ?></td>
 							<td data-colname="<?php esc_attr_e( 'Signed in', 'axle-sessions' ); ?>"><?php echo wp_kses( Display::time( $row['login'] ), Display::ALLOWED ); ?></td>
 							<td data-colname="<?php esc_attr_e( 'Last active', 'axle-sessions' ); ?>"><?php echo wp_kses( Display::time( $row['last_seen'] ), Display::ALLOWED ); ?></td>
 							<td data-colname="<?php esc_attr_e( 'Expires', 'axle-sessions' ); ?>"><?php echo wp_kses( Display::time( $row['expiration'] ), Display::ALLOWED ); ?></td>
@@ -360,7 +369,7 @@ final class ProfileSessions implements Service {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only choice.
 		$all  = isset( $_GET['axle_sessions_history'] ) && 'all' === sanitize_key( wp_unslash( $_GET['axle_sessions_history'] ) );
 		$show = $this->history_rows_shown();
-		$rows = $this->history->rows( $user->ID, $all ? 0 : $show );
+		$rows = $this->overview->history( $user->ID, $all ? 0 : $show );
 		$more = ! $all && count( $this->history->entries( $user->ID ) ) > $show;
 		?>
 		<p class="description">
@@ -392,8 +401,8 @@ final class ProfileSessions implements Service {
 			<tbody>
 				<?php foreach ( $rows as $row ) : ?>
 					<tr class="axle-sessions-history-row" data-state="<?php echo esc_attr( $row['state'] ); ?>">
-						<td><strong><?php echo esc_html( '' !== $row['device'] ? $row['device'] : __( 'Unknown device', 'axle-sessions' ) ); ?></strong></td>
-						<td class="axle-sessions-ip" data-colname="<?php esc_attr_e( 'IP address', 'axle-sessions' ); ?>"><?php echo esc_html( '' !== $row['ip'] ? $row['ip'] : __( 'Unknown', 'axle-sessions' ) ); ?></td>
+						<td><strong><?php echo esc_html( Overview::device_label( $row ) ); ?></strong></td>
+						<td class="axle-sessions-ip" data-colname="<?php esc_attr_e( 'IP address', 'axle-sessions' ); ?>"><?php echo esc_html( Overview::ip_label( $row ) ); ?></td>
 						<td data-colname="<?php esc_attr_e( 'Signed in', 'axle-sessions' ); ?>"><?php echo wp_kses( Display::time( $row['start'] ), Display::ALLOWED ); ?></td>
 						<td data-colname="<?php esc_attr_e( 'Last active', 'axle-sessions' ); ?>"><?php echo wp_kses( Display::time( $row['seen'] ), Display::ALLOWED ); ?></td>
 						<td data-colname="<?php esc_attr_e( 'How it ended', 'axle-sessions' ); ?>"><?php echo wp_kses( Display::ending( $row ), Display::ALLOWED ); ?></td>
