@@ -65,6 +65,7 @@ final class Settings {
 		'not_me'           => true,
 		'not_me_scope'     => 'all',
 		'history_days'     => 90,
+		'my_account'       => false,
 	);
 
 	/**
@@ -101,7 +102,7 @@ final class Settings {
 	/**
 	 * All settings, with defaults filled in.
 	 *
-	 * @return array{policies: array<string, array<string, int>>, shared: array<string, string>, limit_mode: string, device_swap: bool, new_device_email: bool, approve_device: bool, device_days: int, mask_ip: bool, not_me: bool, not_me_scope: string, history_days: int}
+	 * @return array{policies: array<string, array<string, int>>, shared: array<string, string>, limit_mode: string, device_swap: bool, new_device_email: bool, approve_device: bool, device_days: int, mask_ip: bool, not_me: bool, not_me_scope: string, history_days: int, my_account: bool}
 	 */
 	public function all(): array {
 		$saved = $this->proposed ?? get_site_option( self::OPTION, array() );
@@ -131,6 +132,7 @@ final class Settings {
 			'not_me'           => (bool) $all['not_me'],
 			'not_me_scope'     => in_array( $all['not_me_scope'], self::NOT_ME_SCOPES, true ) ? (string) $all['not_me_scope'] : 'all',
 			'history_days'     => max( 0, min( 365, (int) $all['history_days'] ) ),
+			'my_account'       => (bool) $all['my_account'],
 		);
 	}
 

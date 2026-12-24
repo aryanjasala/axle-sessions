@@ -99,15 +99,65 @@ final class DeviceSwap implements Service {
 	}
 
 	/**
-	 * Whether this login came from the sign-in form on wp-login.php, the only place the page can follow.
+	 * Whether this login came from a sign-in form the page can follow: wp-login.php, or WooCommerce's login form.
 	 *
 	 * @return bool
 	 */
 	public function is_form_login(): bool {
+		$context = $this->form_context();
+
+		/**
+		 * Filters whether a login came from a sign-in form, so that a login refused over the session limit can go to the device list.
+		 *
+		 * @param bool   $is      True for wp-login.php and WooCommerce's login form.
+		 * @param string $context "wp-login", "woocommerce", or empty for any other login.
+		 */
+		return (bool) apply_filters( 'axle_sessions_form_login', '' !== $context, $context );
+	}
+
+	/**
+	 * Which sign-in form this request posted.
+	 *
+	 * @return string "wp-login", "woocommerce" or empty.
+	 */
+	private function form_context(): string {
 		$page   = isset( $GLOBALS['pagenow'] ) && is_string( $GLOBALS['pagenow'] ) ? $GLOBALS['pagenow'] : '';
 		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+		if ( 'POST' !== $method || ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+			return '';
+		}
 
-		return 'wp-login.php' === $page && 'POST' === $method && ! ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST );
+		if ( 'wp-login.php' === $page ) {
+			return 'wp-login';
+		}
+
+		return self::is_woocommerce_form() ? 'woocommerce' : '';
+	}
+
+	/**
+	 * Whether the request is WooCommerce's login form, the one on My Account. Not the one on the checkout page.
+	 *
+	 * @return bool
+	 */
+	private static function is_woocommerce_form(): bool {
+		// phpcs:disable WordPress.Security.NonceVerification -- The nonce is what is checked here.
+		// WooCommerce handles its form on wp_loaded, so anything else that posts these fields does not count.
+		if ( ! isset( $_POST['login'], $_POST['username'], $_POST['password'] ) || ! function_exists( 'wc_get_page_permalink' ) || ! doing_action( 'wp_loaded' ) || wp_doing_ajax() ) {
+			return false;
+		}
+		$nonce = isset( $_REQUEST['woocommerce-login-nonce'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['woocommerce-login-nonce'] ) ) : '';
+		if ( '' === $nonce && isset( $_REQUEST['_wpnonce'] ) ) {
+			$nonce = sanitize_text_field( wp_unslash( $_REQUEST['_wpnonce'] ) );
+		}
+		$redirect = isset( $_POST['redirect'] ) ? esc_url_raw( wp_unslash( $_POST['redirect'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification
+
+		if ( ! wp_verify_nonce( $nonce, 'woocommerce-login' ) ) {
+			return false;
+		}
+
+		// The checkout page's form sends its own address back. A refusal stays on the checkout page.
+		return '' === $redirect || ! function_exists( 'wc_get_checkout_url' ) || untrailingslashit( $redirect ) !== untrailingslashit( wc_get_checkout_url() );
 	}
 
 	/**
@@ -239,12 +289,19 @@ final class DeviceSwap implements Service {
 		/** This action is documented in src/Limits.php */
 		do_action( 'axle_sessions_login_blocked', $user, $max, $active );
 
-		// phpcs:disable WordPress.Security.NonceVerification -- The login form was verified by WordPress; these are read only to come back to the same place.
-		$redirect = isset( $_REQUEST['redirect_to'] ) ? wp_validate_redirect( esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ), '' ) : '';
+		$context = 'woocommerce' === $this->form_context() ? 'woocommerce' : 'wp-login';
+		// phpcs:disable WordPress.Security.NonceVerification -- The login form was verified already; these are read only to come back to the same place.
+		if ( 'woocommerce' === $context ) {
+			// The same choice WooCommerce makes: the form's own field, then the page the form was on.
+			$wanted = ! empty( $_POST['redirect'] ) ? esc_url_raw( wp_unslash( $_POST['redirect'] ) ) : (string) wc_get_raw_referer();
+		} else {
+			$wanted = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
+		}
+		$redirect = '' !== $wanted ? wp_validate_redirect( $wanted, '' ) : '';
 		$remember = ! empty( $_POST['rememberme'] );
 		// phpcs:enable WordPress.Security.NonceVerification
 
-		$this->issue( $user, $remember, $redirect, $second_step );
+		$this->issue( $user, $remember, $redirect, $second_step, $context );
 		$this->go( add_query_arg( 'action', self::ACTION, network_site_url( 'wp-login.php', 'login' ) ) );
 	}
 
@@ -255,9 +312,10 @@ final class DeviceSwap implements Service {
 	 * @param bool     $remember    Whether "Remember Me" was ticked.
 	 * @param string   $redirect    Where to go after signing in.
 	 * @param bool     $second_step Whether the second step was done in this login. An account with a second step needs it.
+	 * @param string   $context     Which form was used: "wp-login" or "woocommerce".
 	 * @return string The raw token.
 	 */
-	public function issue( \WP_User $user, bool $remember, string $redirect, bool $second_step = false ): string {
+	public function issue( \WP_User $user, bool $remember, string $redirect, bool $second_step = false, string $context = 'wp-login' ): string {
 		$token = bin2hex( random_bytes( self::TOKEN_BYTES ) );
 		$now   = time();
 
@@ -272,6 +330,7 @@ final class DeviceSwap implements Service {
 				'remember'    => $remember,
 				'redirect'    => $redirect,
 				'second_step' => $second_step,
+				'context'     => $context,
 			)
 		);
 		$this->set_cookie( $user->ID . '.' . $token, $now + $this->settings->device_swap_lifetime() );
@@ -388,6 +447,8 @@ final class DeviceSwap implements Service {
 			$this->expired( 403 );
 		}
 
+		$context = 'woocommerce' === ( $found['record']['context'] ?? '' ) ? 'woocommerce' : 'wp-login';
+
 		if ( ! $post ) {
 			$this->render_list( $user, $found['token'], '' );
 			exit;
@@ -411,7 +472,7 @@ final class DeviceSwap implements Service {
 				array(
 					'title'   => __( 'Sign in cancelled', 'axle-sessions' ),
 					'message' => esc_html__( 'Nothing was signed out and you are not signed in.', 'axle-sessions' ),
-					'links'   => array( array( wp_login_url(), __( 'Back to the sign-in page', 'axle-sessions' ) ) ),
+					'links'   => array( array( $this->sign_in_url( $context ), __( 'Back to the sign-in page', 'axle-sessions' ) ) ),
 				)
 			);
 			exit;
@@ -420,7 +481,7 @@ final class DeviceSwap implements Service {
 		$target = $this->sessions->find( $handle );
 		if ( null === $target || $target['user_id'] !== $user->ID || ! $this->sessions->revoke( $user->ID, $target['verifier'], 'swap' ) ) {
 			// The device was already gone, or the choice made no sense. A new token lets them look again.
-			$this->issue( $user, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ), $second_step );
+			$this->issue( $user, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ), $second_step, $context );
 			$this->go(
 				add_query_arg(
 					array(
@@ -437,7 +498,7 @@ final class DeviceSwap implements Service {
 		// Still over the limit (it was lowered after people signed in): one more step.
 		$max = $this->settings->max_sessions( $user );
 		if ( $max > 0 && $this->active_count( $user ) >= $max ) {
-			$this->issue( $user, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ), $second_step );
+			$this->issue( $user, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ), $second_step, $context );
 			$this->go(
 				add_query_arg(
 					array(
@@ -449,7 +510,17 @@ final class DeviceSwap implements Service {
 			);
 		}
 
-		$this->finish( $user, $ended, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ), $second_step );
+		$this->finish( $user, $ended, ! empty( $found['record']['remember'] ), (string) ( $found['record']['redirect'] ?? '' ), $second_step, $context );
+	}
+
+	/**
+	 * Where a person goes to sign in again, on the form they started from.
+	 *
+	 * @param string $context "wp-login" or "woocommerce".
+	 * @return string
+	 */
+	private function sign_in_url( string $context ): string {
+		return 'woocommerce' === $context && function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 'myaccount' ) : wp_login_url();
 	}
 
 	/**
@@ -471,8 +542,9 @@ final class DeviceSwap implements Service {
 	 * @param bool     $remember    Whether "Remember Me" was ticked.
 	 * @param string   $redirect    Where to go after signing in.
 	 * @param bool     $second_step Whether the second step was done in this login.
+	 * @param string   $context     Which form was used.
 	 */
-	private function finish( \WP_User $user, array $ended, bool $remember, string $redirect, bool $second_step ): void {
+	private function finish( \WP_User $user, array $ended, bool $remember, string $redirect, bool $second_step, string $context = 'wp-login' ): void {
 		if ( ! $this->may_finish( $user, $second_step ) ) {
 			$this->expired( 403 );
 		}
@@ -496,11 +568,18 @@ final class DeviceSwap implements Service {
 			do_action( 'wp_login', $user->user_login, $user ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's hook.
 		}
 
-		$requested = $redirect;
-		$to        = '' !== $redirect ? $redirect : admin_url();
-		/** This filter is documented in wp-login.php */
-		$to = apply_filters( 'login_redirect', $to, $requested, $user ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
-		$to = wp_validate_redirect( is_string( $to ) ? $to : '', admin_url() );
+		if ( 'woocommerce' === $context && function_exists( 'wc_get_page_permalink' ) ) {
+			$fallback = wc_get_page_permalink( 'myaccount' );
+			$to       = '' !== $redirect ? $redirect : $fallback;
+			$to       = apply_filters( 'woocommerce_login_redirect', $to, $user ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce's hook.
+		} else {
+			$fallback  = admin_url();
+			$requested = $redirect;
+			$to        = '' !== $redirect ? $redirect : $fallback;
+			/** This filter is documented in wp-login.php */
+			$to = apply_filters( 'login_redirect', $to, $requested, $user ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		}
+		$to = wp_validate_redirect( is_string( $to ) ? $to : '', $fallback );
 
 		$this->go( $to );
 	}

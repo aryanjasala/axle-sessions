@@ -16,7 +16,7 @@ defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
  * @return array{options: string[], user_meta: string[], events: string[]}
  */
 function axle_sessions_stored_names(): array {
-	$options   = array( 'settings', 'prune_cursor', 'history_cursor', 'not_me_events', 'incidents', 'vault_cursor', 'db_version' );
+	$options   = array( 'settings', 'prune_cursor', 'history_cursor', 'not_me_events', 'incidents', 'vault_cursor', 'db_version', 'front_flushed' );
 	$user_meta = array( 'devices', 'shared', 'history', 'not_me', 'swap', 'hide_steps', 'app_vault', 'journal', 'preview' );
 	$events    = array( 'prune' );
 	$names     = array(

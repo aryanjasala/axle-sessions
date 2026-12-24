@@ -176,6 +176,35 @@ Users > Sessions > Check accounts reads the accounts you may manage, 100 at a ti
 
 `wp axle-sessions check [--revoke --yes] [--format=<format>]` runs the same scan over every account. `--revoke` revokes the listed keys into the vault.
 
+## Your devices on the front end
+
+Customers and members often never see wp-admin, so the same list is available on the front end. It only ever reads the signed-in person's own sessions: no request carries a user ID, and no session handle is printed.
+
+- **My Account** (WooCommerce): tick "Show Your devices in WooCommerce My Account" on the Policies tab, or run `wp axle-sessions settings --my-account=on`. It is off by default. The page is `/my-account/devices/`, and the menu item sits before Log out.
+- **Block**: add `axle-sessions/your-devices` ("Your devices") to any page. It has no settings beyond alignment. Signed-out visitors get a sign-in link and nothing else.
+
+Both show each device, its IP address, when it was last active and which one is "This device", with a Sign out button per row, "Sign out all other devices" (which asks first) and the last 10 sign-ins. A sign-in that waits for approval says so. Signing out "This device" ends at the login page.
+
+Each button carries a reference made for that view and that browser, so a copied form does nothing elsewhere. The form is checked in this order: nonce, signed in, and the session belongs to the current user. While an administrator is viewing the site as someone with the User Switching plugin, the list shows without buttons.
+
+Pages that show the list send no-cache headers and define `DONOTCACHEPAGE`. The list is not rendered in feeds, REST, cron or wp-admin.
+
+If another plugin or page already uses the `devices` address in My Account, the page is not added and Site Health says so. `wp axle-sessions settings` shows `my_account_page`: `on`, `off`, `taken` or `no-woocommerce`.
+
+With "Refuse the new login" and device swap on, a login refused over the limit on WooCommerce's My Account login form now goes to the same device page as wp-login.php, and comes back to the shop page afterwards. The checkout page's login form, REST and XML-RPC are not touched. A wrong password gets the same answer as before.
+
+| Hook | Type | Use |
+| --- | --- | --- |
+| `axle_sessions_front_enabled` | filter | `( bool $enabled, string $context )`. `my-account` defaults to the setting, `block` to true |
+| `axle_sessions_front_endpoint` | filter | `( string $slug )`. The My Account address. Default `devices` |
+| `axle_sessions_front_rows` | filter | `( int $rows )`. Sign-ins shown below the devices. Default 10, 0 to 50 |
+| `axle_sessions_front_messages` | filter | `( array $messages )`. The words on the page: `menu`, `intro`, `this_device`, `waiting`, `sign_out`, `sign_out_others`, `confirm_others`, `cancel`, `history`, `still_signed_in`, `sign_in`, `unsupported`, `revoked`, `others`, `gone`, `stale`, `denied` |
+| `axle_sessions_front_can_sign_out` | filter | `( bool $can, WP_User $user )`. Whether the person gets sign out buttons. Default true, false while switched with User Switching |
+| `axle_sessions_form_login` | filter | `( bool $is, string $context )`. Whether a refused login can go to the device page. `$context` is `wp-login`, `woocommerce` or empty |
+| `axle_sessions_front_viewed` | action | `( WP_User $user, string $context )`. A person was shown their devices |
+
+A sign out from here fires `axle_sessions_session_revoked` with the context `front`.
+
 ## Actions other plugins can listen to
 
 Elevate and Axle Agent Approvals close their own doors from these:

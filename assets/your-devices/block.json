@@ -1,0 +1,17 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "axle-sessions/your-devices",
+	"title": "Your devices",
+	"description": "Shows signed-in visitors their own devices, and lets them sign one out.",
+	"category": "widgets",
+	"icon": "desktop",
+	"textdomain": "axle-sessions",
+	"supports": {
+		"align": [ "wide", "full" ],
+		"html": false,
+		"multiple": false
+	},
+	"editorScript": "axle-sessions-your-devices-editor",
+	"style": "axle-sessions-your-devices"
+}

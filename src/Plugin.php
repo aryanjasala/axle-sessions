@@ -14,6 +14,10 @@ use AryanX\Axle\Sessions\Admin\SettingsPage;
 use AryanX\Axle\Sessions\Admin\Undo;
 use AryanX\Axle\Sessions\Admin\UsersColumn;
 use AryanX\Axle\Sessions\Cli\Command;
+use AryanX\Axle\Sessions\Front\Account;
+use AryanX\Axle\Sessions\Front\Block;
+use AryanX\Axle\Sessions\Front\Controller;
+use AryanX\Axle\Sessions\Front\YourDevices;
 use AryanX\Axle\Sessions\Health\SiteHealth;
 
 defined( 'ABSPATH' ) || exit;
@@ -202,6 +206,8 @@ final class Plugin {
 		$policies = new SettingsPage( $this->settings, $preview );
 		$check    = new AccountCheck( $this->sessions );
 		$check_ui = new AccountCheckPage( $check );
+		$devices  = new YourDevices( new Overview( $this->sessions, $this->history ), $this->sessions );
+		$account  = new Account( $this->settings, $devices );
 		$services = array(
 			$this->sessions,
 			$this->history,
@@ -222,7 +228,10 @@ final class Plugin {
 			$journal,
 			$undo,
 			new UsersColumn( $this->sessions ),
-			new SiteHealth( $this->settings, $this->sessions, $this->not_me ),
+			new SiteHealth( $this->settings, $this->sessions, $this->not_me, $account ),
+			$account,
+			new Block( $devices ),
+			new Controller( $this->sessions, $devices ),
 		);
 
 		foreach ( $services as $service ) {
@@ -230,7 +239,7 @@ final class Plugin {
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			\WP_CLI::add_command( 'axle-sessions', new Command( $this->settings, $this->sessions, $this->pruner, $this->shared, $this->history, $this->not_me, $this->incident, $journal, $put_back, $preview, $check ) );
+			\WP_CLI::add_command( 'axle-sessions', new Command( $this->settings, $this->sessions, $this->pruner, $this->shared, $this->history, $this->not_me, $this->incident, $journal, $put_back, $preview, $check, $account ) );
 		}
 	}
 }

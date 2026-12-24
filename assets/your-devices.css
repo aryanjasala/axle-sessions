@@ -1,0 +1,64 @@
+/* Layout only: colours, fonts, borders and buttons come from the theme and WooCommerce. */
+.axle-sessions-devices__form {
+	margin: 0;
+}
+
+.axle-sessions-devices__form button {
+	white-space: nowrap;
+}
+
+.axle-sessions-devices__others {
+	margin-block-end: 2em;
+}
+
+.axle-sessions-devices__confirm form {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1em;
+	align-items: center;
+	margin-block-end: 1.5em;
+}
+
+.axle-sessions-devices--my-account a.button {
+	display: inline-block;
+}
+
+@media (max-width: 600px) {
+
+	.axle-sessions-devices--block .wp-block-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	.axle-sessions-devices--block .wp-block-table table,
+	.axle-sessions-devices--block .wp-block-table tbody,
+	.axle-sessions-devices--block .wp-block-table tr,
+	.axle-sessions-devices--block .wp-block-table td {
+		display: block;
+		width: 100%;
+		box-sizing: border-box;
+	}
+
+	.axle-sessions-devices--block .wp-block-table tr {
+		border: 1px solid;
+		padding: 0.5em;
+		margin-block-end: 1em;
+	}
+
+	.axle-sessions-devices--block .wp-block-table td {
+		border: 0;
+		text-align: start;
+		overflow-wrap: anywhere;
+	}
+
+	.axle-sessions-devices--block .wp-block-table td::before {
+		content: attr(data-title);
+		display: block;
+		font-size: 0.8em;
+		font-weight: 600;
+	}
+}
