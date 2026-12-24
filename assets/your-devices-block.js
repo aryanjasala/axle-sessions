@@ -1,4 +1,4 @@
-/**
+/*
  * The "Your devices" block in the editor. It is drawn by PHP on the site, and
  * the editor only shows what it is: nobody's devices are listed here.
  */

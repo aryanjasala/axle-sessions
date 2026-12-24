@@ -16,7 +16,7 @@ const woocommerce = () => {
 	return major < 7 ? [ '--version=10.3.0' ] : [];
 };
 
-const sessionCount = () => Number( wpEval( `echo count( (array) get_user_meta( get_user_by( 'login', '${ CUSTOMER }' )->ID, 'session_tokens', true ) );` ) );
+const sessionCount = () => Number( wpEval( `echo count( array_filter( (array) get_user_meta( get_user_by( 'login', '${ CUSTOMER }' )->ID, 'session_tokens', true ) ) );` ) );
 
 test.describe( 'Your devices', () => {
 	const contexts = [];
@@ -32,7 +32,8 @@ test.describe( 'Your devices', () => {
 			// Not there yet.
 		}
 		wp( 'user', 'create', CUSTOMER, `${ CUSTOMER }@example.com`, '--role=customer', `--user_pass=${ PASSWORD }` );
-		const id = wp( 'post', 'create', '--post_type=page', '--post_status=publish', '--post_title=Devices', '--post_content=<!-- wp:axle-sessions/your-devices /-->', '--porcelain' );
+		// Not called "Devices": WordPress would send the switched-off /my-account/devices/ to it.
+		const id = wp( 'post', 'create', '--post_type=page', '--post_status=publish', '--post_title=Block page', '--post_content=<!-- wp:axle-sessions/your-devices /-->', '--porcelain' );
 		blockUrl = `/?page_id=${ id }`;
 	} );
 
