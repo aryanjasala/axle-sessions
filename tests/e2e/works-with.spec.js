@@ -2,7 +2,7 @@
 const { test, expect } = require( './utils' );
 const { expectNoSeriousA11yViolations } = require( './utils/a11y' );
 
-const SCREEN = '/wp-admin/users.php?page=axle-sessions';
+const SCREEN = '/wp-admin/users.php?page=user-sessions';
 
 test.describe( 'Works well with', () => {
 	test( 'links the plugin it works with, only on its own screen', async ( { page } ) => {
