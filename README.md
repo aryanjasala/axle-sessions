@@ -34,6 +34,7 @@ WordPress already records every login: the browser, the IP address, when it star
 ## Features
 
 - **Your sessions** on every profile: device, IP address, signed in, last active, expires, and "This device" on the current one
+- **Your devices** for customers and members: a page in WooCommerce's My Account (off until you turn it on) and a block for any page, where people see their own sign-ins and end one
 - **Sign out** one session, or every session except this one
 - **Users > Sessions**: every active session on the site, with search by user or IP, a role filter, sorting, paging and bulk sign out
 - **Sessions column** on the Users list, linked to each user's sessions
@@ -128,6 +129,8 @@ src/
 ├── AppPasswords.php       lists and revokes application passwords for incidents
 ├── DeviceSwap.php         the device list after a refused login
 ├── Access.php             who may see and end whose sessions
+├── Overview.php           one account's sessions and sign-ins, for every screen
+├── Front/                 "Your devices": My Account page, block and sign out
 ├── Admin/                 profile section, Users > Sessions, Users column, settings
 ├── Health/SiteHealth.php  the Site Health check
 └── Cli/Command.php        wp axle-sessions
@@ -159,7 +162,7 @@ Small plugins that each fill one gap in WordPress, all free with no pro version.
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-review/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Review](https://github.com/aryanjasala/axle-review) | Share drafts through private links, collect outside feedback as block Notes, and know when an approval is out of date |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-runtime-doctor/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Runtime Doctor](https://github.com/aryanjasala/axle-runtime-doctor) | Check OPcache coverage, the object cache, PHP support and limits, cron and more, with the fix for your host |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-smoke-test/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Smoke Test](https://github.com/aryanjasala/axle-smoke-test) | Check key pages after every update or deploy, see what broke and roll it back |
-| <img src="https://raw.githubusercontent.com/aryanjasala/axle-trash/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Trash](https://github.com/aryanjasala/axle-trash) | Everything WordPress deletes for good goes to a trash first, and comes back with its original ID |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-trash/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Trash](https://github.com/aryanjasala/axle-trash) | Templates, patterns, navigation menus, fonts and deleted users go to a trash first, with their original ID |
 | <img src="https://raw.githubusercontent.com/aryanjasala/block-doctor/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Block Doctor](https://github.com/aryanjasala/block-doctor) | Scan the site for broken blocks and fix them in bulk, with undo. See which posts use each block before you switch a plugin off |
 | <img src="https://raw.githubusercontent.com/aryanjasala/block-theme-ops/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Block Theme Ops](https://github.com/aryanjasala/block-theme-ops) | Find Site Editor changes that override your theme files, merge a theme update into them, reset them, send them to Git, move them to another site or lock them |
 | <img src="https://raw.githubusercontent.com/aryanjasala/role-right-sizer/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Role Right-Sizer](https://github.com/aryanjasala/role-right-sizer) | Recommends the smallest role each user needs, from what they actually do |
