@@ -4,7 +4,7 @@ Tags: sessions, login, logout, security, concurrent login
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -177,6 +177,9 @@ No. The plugin reads sessions from user meta, where WordPress keeps them by defa
 6. Sign everyone out, with the application passwords to revoke.
 
 == Changelog ==
+
+= 1.5.0 =
+* New: name the plugin it works well with above the footer
 
 = 1.4.0 =
 * New: let people see and sign out their devices on the front end
